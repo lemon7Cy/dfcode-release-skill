@@ -63,7 +63,7 @@ Paths must resolve on the Windows signing machine; do not reuse a macOS configur
 
 ## Windows Work Still Required
 
-1. Verify the input ZIP and every SHA256SUMS entry, BUILD-INFO source pins, PE inventory, Engine manifest, and app-update.yml. CI evidence is not local signing evidence.
+1. Verify the input ZIP and every SHA256SUMS entry, BUILD-INFO source pins, PE inventory, Engine manifest, CU baseline and unsigned helper against the CI receipt when present, and app-update.yml. CI evidence is not local signing evidence.
 2. Confirm Windows x64, the matching locked Node/Bun/Electron Builder toolchain, Windows SDK SignTool, PowerShell 7 and DigiCert SMCTL. The native driver uses KeyLocker through SMCTL --simple; a KSP installation is not required. The account must be a designated signer for the target certificate. Keep credentials outside this skill, config, packages, logs, and chat.
 3. Work on a copy of win-unpacked. Inventory and sign/verify every inner PE, including the Engine, main EXE, DLLs and native modules, with the intended publisher and trusted timestamp.
 4. Refresh resources/engine/manifest.json binarySha256 and signing fields after signing the Engine; preserve source/version and skill hashes. Recheck after packaging.

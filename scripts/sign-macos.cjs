@@ -6,6 +6,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const { pathToFileURL } = require("node:url")
 const U = require("./mac-utils.cjs")
+const CU = require("./computer-use.cjs")
 
 function selectIdentity(config, command = U.run) {
   const text = command("/usr/bin/security", ["find-identity", "-v", "-p", "codesigning"]).stdout
@@ -68,6 +69,8 @@ async function preflight(config, app, options = {}) {
   for (const key of Object.keys(expected).filter((key) => key !== "binarySha256")) assert.equal(original[key], expected[key], `Engine manifest mismatch: ${key}`)
   if (original.engineVersion !== undefined) assert.equal(original.engineVersion, config.engineVersion)
   assert.deepEqual(Object.keys(original).filter((key) => key !== "engineVersion").sort(), Object.keys(expected).sort(), "Unexpected Engine manifest fields")
+  const computerUse = CU.source(config.workspace, "darwin")
+  CU.verifyPackage(config.workspace, "darwin", path.join(app, "Contents/Resources"), computerUse)
   const entries = U.inventory(app, deps.plist, command)
   assert(entries.native.includes(engine), "Engine is not a physical enclosed Mach-O")
   entries.entrypoints.add(engine)
@@ -82,7 +85,7 @@ async function preflight(config, app, options = {}) {
     assert(command("/usr/bin/lipo", ["-archs", file]).stdout.trim().split(/\s+/).includes("arm64"), `Missing arm64: ${file}`)
   }
   validateInputBinding(config, app, options.binding)
-  return { app, identity, deps, contract, lock, engine, directory, manifestFile, original, expected, entries, inputSignatures, normalization: original.binarySha256 !== expected.binarySha256 ? { old: original.binarySha256, actualCiBinarySha256: expected.binarySha256, reason: "CI packaging ad-hoc signature changed Engine bytes after its source manifest was produced; verified archive, complete ad-hoc signatures, source fields and skill tree remain bound" } : null }
+  return { app, identity, deps, contract, computerUse, lock, engine, directory, manifestFile, original, expected, entries, inputSignatures, normalization: original.binarySha256 !== expected.binarySha256 ? { old: original.binarySha256, actualCiBinarySha256: expected.binarySha256, reason: "CI packaging ad-hoc signature changed Engine bytes after its source manifest was produced; verified archive, complete ad-hoc signatures, source fields and skill tree remain bound" } : null }
 }
 
 async function signMac(config, app, options = {}) {
@@ -90,7 +93,7 @@ async function signMac(config, app, options = {}) {
   const plan = { status: "preflight-passed", execute: Boolean(options.execute), app: checked.app, version: config.version, engineVersion: config.engineVersion, identity: checked.identity, normalization: checked.normalization, counts: { native: checked.entries.native.length, apps: checked.entries.apps.length, frameworks: checked.entries.frameworks.length } }
   if (!options.execute) return plan
   const command = options.run || U.run, reportFile = options.reportFile || path.join(config.outputDir, "reports/mac-sign.json")
-  const report = { ...plan, status: "signing", configBinding: U.configBinding(config), source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit }, tools: checked.deps.versions, inputSignatures: checked.inputSignatures, startedAt: new Date().toISOString(), appLaunchTest: "not-performed", notarized: false }
+  const report = { ...plan, status: "signing", configBinding: U.configBinding(config), source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, ...(checked.computerUse && { computerUse: checked.computerUse }) }, tools: checked.deps.versions, inputSignatures: checked.inputSignatures, startedAt: new Date().toISOString(), appLaunchTest: "not-performed", notarized: false }
   U.writeJson(reportFile, report)
   try {
     if (checked.normalization) {

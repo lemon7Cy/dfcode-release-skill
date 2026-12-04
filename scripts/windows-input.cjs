@@ -10,6 +10,8 @@ const { noLinks } = require('./windows-package.cjs');
 const { verifyFullOtaEntries } = require('./archive.cjs');
 const payload = require('./windows-payload.cjs');
 
+const CU = require('./computer-use.cjs');
+
 const SHA = /^[a-f0-9]{64}$/;
 const safeName = payload.safeName;
 function metadata(file) {
@@ -40,7 +42,7 @@ function verifyReceipt(config) {
   assert(fs.statSync(`${file}.sha256`).size < 4096, 'Invalid external checksum file');
   const checksum = fs.readFileSync(`${file}.sha256`, 'utf8').replace(/^\uFEFF/, '').trim();
   assert.equal(checksum, `${recorded.sha256}  ${name}`, 'External archive checksum mismatch');
-  return { artifact: { ...recorded, path: file }, reportFile, reportSha256: hashFile(reportFile), build: report.build };
+  return { artifact: { ...recorded, path: file }, reportFile, reportSha256: hashFile(reportFile), build: report.build, computerUse: report.source.computerUse };
 }
 
 async function extractZip(file, destination, reader, limits = {}) {
@@ -117,6 +119,7 @@ function verifyBuildInfo(config, root, receipt) {
   assert.equal(info.workflowRepository, receipt.build.repository); assert.equal(String(info.runId), String(receipt.build.runId));
   assert.equal(info.workflowCommit, receipt.build.workflowCommit);
   assert.equal(info.runUrl, `https://github.com/${receipt.build.repository}/actions/runs/${receipt.build.runId}`);
+  if (receipt.computerUse) assert.deepEqual(info.computerUse ?? null, receipt.computerUse.win32, 'Signing handoff CU provenance mismatch');
   return info;
 }
 function verifyPeInventory(config, root, files) {
@@ -167,6 +170,10 @@ async function verifyAndExtractInput(config, options = {}) {
   otaEntries.push({ name: 'release.json', text: fs.readFileSync(originalManifest, 'utf8').replace(/^\uFEFF/, '') });
   const originalOta = verifyFullOtaEntries(otaEntries, { ...config, otaNotesFile: path.join(root, `studio-v${config.version}-ota.md`) }, { platform: 'win32', arch: 'x64' }, 'unsigned', req('js-yaml'));
   const verifiedPayload = payload.verifyPayload(config, payloadRoot, { signed: false, packagingConfig });
+  const expectedCU = CU.source(config.workspace, 'win32');
+  if (expectedCU?.shared || receipt.computerUse || buildInfo.computerUse)
+    assert.deepEqual(buildInfo.computerUse ?? null, expectedCU, 'Windows signing checkout CU provenance mismatch');
+  CU.verifyPackage(config.workspace, 'win32', path.join(payloadRoot, 'resources'), expectedCU, verifiedPayload.asar.packageJson);
   assert.equal(hashFile(receipt.artifact.path), receipt.artifact.sha256, 'Input archive changed during extraction');
   return { input: { artifact: receipt.artifact, reportFile: receipt.reportFile, reportSha256: receipt.reportSha256 }, build: receipt.build,
     root, payloadRoot, files, packagingConfig, report: { passed: true, checksums, buildInfo, peInventory, originalOta: { passed: true, releaseHash: originalOta.manifest.releaseHash }, payload: verifiedPayload } };

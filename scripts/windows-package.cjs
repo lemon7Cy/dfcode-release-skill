@@ -62,10 +62,17 @@ function validateToolchain(config, input, deps = dependencies(config), command =
 }
 function createBuilderConfig(config, desktopPackage, payload, output, electron) {
   const build = desktopPackage.build;
-  const allowedBuild = new Set(['appId', 'productName', 'artifactName', 'files', 'mac', 'win', 'nsis', 'directories', 'electronDist', 'extraResources']);
-  const allowedWin = new Set(['icon', 'target', 'requestedExecutionLevel', 'signExecutable', 'signExts', 'signtoolOptions']);
+  const allowedBuild = new Set(['beforePack', 'protocols', 'appId', 'productName', 'artifactName', 'files', 'mac', 'win', 'nsis', 'directories', 'electronDist', 'extraResources']);
+  const allowedWin = new Set(['extraResources', 'icon', 'target', 'requestedExecutionLevel', 'signExecutable', 'signExts', 'signtoolOptions']);
   for (const key of Object.keys(build)) assert(allowedBuild.has(key), `Review unsupported packaging setting before repackaging: ${key}`);
   for (const key of Object.keys(build.win || {})) assert(allowedWin.has(key), `Review unsupported Windows setting before repackaging: ${key}`);
+  // --prepackaged already contains the native modules and CU resources. Do
+  // not run the Mac build hook or copy another helper over the signed payload.
+  if (build.beforePack !== undefined) assert.equal(build.beforePack, './scripts/build-macos-window-controls.mjs');
+  if (build.win?.extraResources !== undefined) assert.deepEqual(build.win.extraResources, [
+    { from: '${env.STUDIO_COMPUTER_WIN_X64_RUNTIME}', to: 'computer-use/native', filter: ['dfcode-computer-use.exe', 'manifest.json'] },
+  ], 'Unreviewed Windows extraResources');
+  if (build.protocols !== undefined) assert.deepEqual(build.protocols, [{ name: 'DFCode', schemes: ['dfcode'] }], 'Unreviewed protocol registration');
   assert.equal(build.appId, 'ai.dfcode.studio'); assert.equal(build.productName, 'DFCode');
   assert.equal(build.artifactName, 'DFCode-${version}-${arch}.${ext}');
   const allowedNsis = new Set(['oneClick', 'allowToChangeInstallationDirectory', 'perMachine', 'allowElevation', 'createStartMenuShortcut', 'createDesktopShortcut', 'shortcutName', 'uninstallDisplayName', 'installerIcon', 'uninstallerIcon', 'packElevateHelper']);
@@ -76,6 +83,7 @@ function createBuilderConfig(config, desktopPackage, payload, output, electron) 
   assert(fs.existsSync(icon), 'Missing packaged application icon');
   return {
     appId: build.appId, productName: build.productName, artifactName: build.artifactName,
+    ...(build.protocols && { protocols: build.protocols }),
     electronVersion: electron, forceCodeSigning: true, npmRebuild: false,
     directories: { output },
     win: { icon, target: [{ target: 'nsis', arch: ['x64'] }], requestedExecutionLevel: build.win.requestedExecutionLevel,

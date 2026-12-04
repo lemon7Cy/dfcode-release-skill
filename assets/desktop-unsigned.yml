@@ -77,7 +77,9 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           path: .release-handoff
-          sparse-checkout: docs/releases
+          sparse-checkout: |
+            docs/releases
+            .github/dfcode-release
           persist-credentials: false
 
       - name: Checkout pinned Engine source
@@ -122,11 +124,22 @@ jobs:
         working-directory: dfcode-engine
         run: bun install --frozen-lockfile
 
+      - name: Prepare pinned Mac CU SDK toolchain
+        if: ${{ hashFiles('packages/desktop/computer-use/cua-sdk/manifest.json') != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain="$(node -p "require('./packages/desktop/computer-use/cua-sdk/manifest.json').toolchain")"
+          rustup toolchain install "$toolchain" --profile minimal
+
       - name: Build pinned Engine and unsigned installers
         shell: bash
         run: |
           set -euo pipefail
           node scripts/set-desktop-version.mjs "$DFCODE_INSTALLER_VERSION"
+          if [[ -f scripts/computer-use-win-runtime-lock.json ]] && node -e 'process.exit(require("./scripts/computer-use-win-runtime-lock.json").version === 1 ? 0 : 1)'; then
+            export STUDIO_COMPUTER_WIN_X64_RUNTIME="$GITHUB_WORKSPACE/packages/desktop/computer-use/native"
+          fi
           bash scripts/build-engine-binary.sh
           bun run --cwd packages/desktop dist
 
@@ -144,6 +157,7 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" "$dmg" >/dev/null
           trap 'hdiutil detach "$mount_point" >/dev/null 2>&1 || true' EXIT
           app="$mount_point/DFCode.app"
+          node .release-handoff/.github/dfcode-release/computer-use.cjs darwin "$app/Contents/Resources" "$RUNNER_TEMP/cu-build-info.json"
           test -s "$app/Contents/_CodeSignature/CodeResources"
           test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$DFCODE_INSTALLER_VERSION"
           test "$(lipo -archs "$app/Contents/MacOS/DFCode")" = arm64
@@ -195,6 +209,7 @@ jobs:
             runId: env.GITHUB_RUN_ID, runAttempt: env.GITHUB_RUN_ATTEMPT,
             runUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
             updateBaseUrl: env.DFCODE_FULL_OTA_BASE_URL, updateChannel: env.DFCODE_FULL_OTA_CHANNEL,
+            computerUse: JSON.parse(fs.readFileSync(env.RUNNER_TEMP + "/cu-build-info.json", "utf8")),
             tools: { node: process.version, bun: execFileSync("bun", ["--version"], {encoding: "utf8"}).trim(), electron: require("electron/package.json").version, electronBuilder: require("electron-builder/package.json").version },
           }
           fs.writeFileSync("release/installers/BUILD-INFO-darwin-arm64.json", JSON.stringify(info, null, 2) + "\n")
@@ -227,7 +242,9 @@ jobs:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
           path: .release-handoff
-          sparse-checkout: docs/releases
+          sparse-checkout: |
+            docs/releases
+            .github/dfcode-release
           persist-credentials: false
 
       - name: Checkout pinned Engine source
@@ -268,6 +285,16 @@ jobs:
         working-directory: dfcode-engine/packages/dfcode
         run: bun run script/build.ts --single --skip-install
 
+      - name: Fetch pinned Windows CU helper
+        if: ${{ hashFiles('scripts/computer-use-win-runtime-lock.json') != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
+        run: |
+          $runtime = Join-Path $env:RUNNER_TEMP "dfcode-cu-win32-x64"
+          node scripts/fetch-computer-win-runtime.mjs $runtime
+          if ($LASTEXITCODE -ne 0) { throw "Pinned Windows CU helper download or verification failed" }
+          "STUDIO_COMPUTER_WIN_X64_RUNTIME=$runtime" >> $env:GITHUB_ENV
+
       - name: Build unsigned Windows installer
         run: |
           node scripts/set-desktop-version.mjs $env:DFCODE_INSTALLER_VERSION
@@ -280,6 +307,8 @@ jobs:
           $installer = Get-Item "release\win32-x64\DFCode-$env:DFCODE_INSTALLER_VERSION-x64.exe"
           if (-not $installer.VersionInfo.ProductVersion.StartsWith($env:DFCODE_INSTALLER_VERSION)) { throw "installer version mismatch" }
           $engine = "release\win32-x64\win-unpacked\resources\engine\dfcode.exe"
+          node .release-handoff/.github/dfcode-release/computer-use.cjs win32 "release/win32-x64/win-unpacked/resources" (Join-Path $env:RUNNER_TEMP "cu-build-info.json")
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows CU verification failed" }
           $actualEngineVersion = (& $engine --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $actualEngineVersion -ne $env:DFCODE_ENGINE_VERSION) { throw "packaged Engine version mismatch" }
           "DFCODE_ACTUAL_ENGINE_VERSION=$actualEngineVersion" >> $env:GITHUB_ENV
@@ -366,6 +395,7 @@ jobs:
             workflowRepository = $env:GITHUB_REPOSITORY; workflowCommit = $env:GITHUB_SHA
             runId = $env:GITHUB_RUN_ID; runAttempt = $env:GITHUB_RUN_ATTEMPT
             runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+            computerUse = (Get-Content (Join-Path $env:RUNNER_TEMP "cu-build-info.json") -Raw | ConvertFrom-Json)
             updateBaseUrl = $env:DFCODE_FULL_OTA_BASE_URL; updateChannel = $env:DFCODE_FULL_OTA_CHANNEL; tools = $tools
           }
           $info | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $handoff "BUILD-INFO.json") -Encoding utf8

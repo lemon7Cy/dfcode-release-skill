@@ -81,6 +81,14 @@ Keep config and both notes files unchanged from prepare through dispatch and col
 
 For Mac-to-Windows transfer, copy the collected `unsigned-ci` inputs and `reports/verify-ci.json` into a new local output directory. Create a Windows-local config and clean checkout at the same Studio commit with frozen dependencies. The receipt's historical paths do not control actual local archive selection. This handoff supports local signing/delivery; copying or rewriting Mac `state/ci.json` does not establish a valid Windows CI/publication state.
 
+## Computer Use packaging
+
+Use the CU snapshot inside the selected Studio checkout. During preparation the skill runs that checkout's `sync-computer-use.mjs verify` for each platform and freezes the results. The release operator supplies the usual Studio and Engine commits. Updating CU pins belongs in Studio before selecting a release commit.
+
+- **macOS arm64.** When the checkout includes the patched SDK manifest, CI installs its declared Rust toolchain. The Studio packager builds the helper, PiP addon and SDK. The skill checks their presence in the mounted installer and compares the package's shared and Mac revisions with the source lock. Local signing checks the expanded OTA app again.
+- **Windows x64.** When the checkout includes the Windows runtime lock, CI downloads the exact Release asset via Studio's fetcher and sets `STUDIO_COMPUTER_WIN_X64_RUNTIME`. The existing read token needs access to the asset repository named in that lock, including the draft when applicable. Verify the archive and unsigned helper hashes before signing. A null Windows source pin retains the locked asset and its recorded source provenance. Once Windows has a source pin, its artifact source commit must match.
+- **Earlier Studio releases.** A checkout without the new source lock uses its original packing path. An existing Windows asset-only lock still applies. The skill records CU provenance in per-platform BUILD-INFO, the Windows handoff and the collection receipt. The source snapshot needs no additional checkout or credential for the CU implementation repository.
+
 ## Native Signing and Upstream Handoff
 
 ```sh

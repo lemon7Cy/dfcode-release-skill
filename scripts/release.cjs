@@ -84,8 +84,35 @@ function assertRepoCommit(repository, commit) {
   assert.equal(result.sha, commit, `Commit mismatch in ${repository}`)
 }
 
-function installFrozenDependencies(workspace, command = run) {
-  const install = () => command("bun", ["install", "--frozen-lockfile"], { cwd: workspace })
+// The Studio checkout's bunfig.toml reads GITHUB_PACKAGES_TOKEN for the private
+// @lemon7cy scope (the Computer Use runtime). The operator exports a token for
+// it deliberately: it reaches every dependency's install scripts, so it should
+// be a classic token with read:packages only. The broad GitHub CLI token is not
+// used as a silent fallback.
+function assertPackagesToken(workspace, environment = process.env) {
+  if (CU.runtimeDependency(workspace) === null || environment.GITHUB_PACKAGES_TOKEN) return
+  throw new Error(`${CU.RUNTIME_PACKAGE} is private on GitHub Packages. Export GITHUB_PACKAGES_TOKEN with a classic token that has read:packages only, then run prepare again.`)
+}
+
+function installFrozenDependencies(workspace, command = run, environment = process.env) {
+  assertPackagesToken(workspace, environment)
+  const options = { cwd: workspace }
+  const secret = environment.GITHUB_PACKAGES_TOKEN
+  const install = () => {
+    try { command("bun", ["install", "--frozen-lockfile"], options) }
+    catch (error) {
+      // Any other failure propagates as the same error object.
+      if (!(error instanceof Error)) throw error
+      const leaked = Boolean(secret) && error.message.includes(secret)
+      // Bun does not print the token; keep it out of the message regardless.
+      const message = leaked ? error.message.split(secret).join("<token>") : error.message
+      // Bun: "error: GET https://npm.pkg.github.com/@lemon7cy%2f... - 401"
+      if (/npm\.pkg\.github\.com\S* - 40[13]\b/.test(message))
+        throw new Error(`Cannot read ${CU.RUNTIME_PACKAGE} from GitHub Packages: GITHUB_PACKAGES_TOKEN is expired or lacks read:packages (GitHub Packages needs a classic token).\n${message}`)
+      if (leaked) throw new Error(message)
+      throw error
+    }
+  }
   try {
     install()
   } catch (error) {
@@ -118,8 +145,10 @@ function prepare(config) {
   const required = ["scripts/set-desktop-version.mjs", "scripts/engine-contract.mjs", "scripts/build-engine-binary.sh", "scripts/pack-desktop.sh", "scripts/pack-desktop-win.mjs", "scripts/prepare-admin-full-ota-release.mjs", "packages/desktop/package.json", "bun.lock"]
   for (const name of required) assert(fs.existsSync(path.join(config.workspace, name)), `Selected Studio source lacks expected build contract: ${name}`)
   assert.equal(run("bun", ["--version"]), "1.3.14", "Use Bun 1.3.14 to match the CI toolchain before installing dependencies")
-  const computerUse = Object.fromEntries(["darwin", "win32"].map(platform => [platform, CU.source(config.workspace, platform)]))
+  // The pinned runtime version is known before installing; its manifest after.
+  const computerRuntimeVersion = CU.runtimeDependency(config.workspace) ?? ""
   installFrozenDependencies(config.workspace)
+  const computerUse = Object.fromEntries(["darwin", "win32"].map(platform => [platform, CU.summary(CU.source(config.workspace, platform))]))
   const ciWorkspace = path.join(config.outputDir, ".work.noindex", "ci-checkout")
   assert(!fs.existsSync(ciWorkspace), "CI staging path is not empty")
   run("git", ["clone", "--no-hardlinks", config.workspace, ciWorkspace])
@@ -128,7 +157,7 @@ function prepare(config) {
   const { renderWorkflow } = require("./render-workflow.cjs")
   const workflowPath = path.join(ciWorkspace, ".github", "workflows", names.workflowFile)
   fs.mkdirSync(path.dirname(workflowPath), { recursive: true })
-  fs.writeFileSync(workflowPath, renderWorkflow(config))
+  fs.writeFileSync(workflowPath, renderWorkflow(config, { computerRuntimeVersion }))
   const cuHelper = ".github/dfcode-release/computer-use.cjs"
   fs.mkdirSync(path.dirname(path.join(ciWorkspace, cuHelper)), { recursive: true })
   fs.copyFileSync(path.join(__dirname, "computer-use.cjs"), path.join(ciWorkspace, cuHelper))

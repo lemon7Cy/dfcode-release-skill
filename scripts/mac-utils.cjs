@@ -7,6 +7,7 @@ const path = require("node:path")
 const { createHash } = require("node:crypto")
 const { createRequire } = require("node:module")
 const { spawnSync } = require("node:child_process")
+const Fuses = require("./fuses.cjs")
 
 const ENTITLEMENTS = ["com.apple.security.cs.allow-jit", "com.apple.security.cs.allow-unsigned-executable-memory", "com.apple.security.cs.disable-library-validation"]
 const MAGICS = new Set(["feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca"])
@@ -64,6 +65,7 @@ function dependencies(config) {
     buildBlockMap: libraryRequire("app-builder-lib/out/targets/blockmap/blockmap.js").buildBlockMap,
     electronVersion: desktopRequire("electron/package.json").version,
     appId: desktopRequire("./package.json").build.appId,
+    electronFuses: desktopRequire("./package.json").build.electronFuses,
     versions: { electron: desktopRequire("electron/package.json").version, osxSign: libraryRequire("@electron/osx-sign/package.json").version, builder: builderRequire("app-builder-lib/package.json").version },
   }
 }
@@ -125,7 +127,42 @@ function signature(file, teamId, command = run) {
     assert(/^Authority=Developer ID Application:/m.test(text) && !/^Signature=adhoc$/m.test(text), `Missing Developer ID signature: ${file}`)
     assert(/^Timestamp=.+$/m.test(text), `Missing secure timestamp: ${file}`)
   }
-  return { teamId: /^TeamIdentifier=(.+)$/m.exec(text)?.[1]?.trim(), adhoc: /^Signature=adhoc$/m.test(text), timestamp: /^Timestamp=(.+)$/m.exec(text)?.[1]?.trim(), runtime: /flags=0x[0-9a-f]+\([^\n)]*runtime/i.test(text) }
+  return { identifier: /^Identifier=(.+)$/m.exec(text)?.[1]?.trim(), teamId: /^TeamIdentifier=(.+)$/m.exec(text)?.[1]?.trim(), adhoc: /^Signature=adhoc$/m.test(text), timestamp: /^Timestamp=(.+)$/m.exec(text)?.[1]?.trim(), runtime: /flags=0x[0-9a-f]+\([^\n)]*runtime/i.test(text) }
+}
+
+// Electron's embedded ASAR integrity (the app refuses to start when it fails):
+// each archive Info.plist names must hash, over its header string, to the
+// recorded value. Signing must leave both the archives and the record alone.
+// An app without the record (an earlier Studio) has nothing to check.
+function verifyAsarIntegrity(app, plist, command = run) {
+  const record = plistFile(path.join(app, "Contents/Info.plist"), plist, command).ElectronAsarIntegrity
+  if (record === undefined) return null
+  const result = {}
+  for (const [name, entry] of Object.entries(record)) {
+    assert(entry?.algorithm === "SHA256" && /^[a-f0-9]{64}$/.test(entry.hash), `Unsupported ASAR integrity record: ${name}`)
+    const file = path.join(app, "Contents", ...name.split("/"))
+    assert(within(fs.realpathSync(app), fs.realpathSync(file)), `ASAR integrity record escapes the App: ${name}`)
+    const fd = fs.openSync(file, "r")
+    try {
+      const sizes = Buffer.alloc(16)
+      assert.equal(fs.readSync(fd, sizes, 0, 16, 0), 16, `Truncated ASAR: ${name}`)
+      const length = sizes.readUInt32LE(12)
+      assert(length > 0 && length <= 64 * 1024 * 1024, `Implausible ASAR header: ${name}`)
+      const header = Buffer.alloc(length)
+      assert.equal(fs.readSync(fd, header, 0, length, 16), length, `Truncated ASAR header: ${name}`)
+      assert.equal(createHash("sha256").update(header).digest("hex"), entry.hash, `ASAR integrity mismatch: ${name}`)
+    } finally { fs.closeSync(fd) }
+    result[name] = entry.hash
+  }
+  return result
+}
+
+// Electron fuses of a packaged App, read from the framework binary (see fuses.cjs).
+function electronFuses(app) {
+  const binary = fs.realpathSync(path.join(app, "Contents/Frameworks/Electron Framework.framework/Electron Framework"))
+  assert(within(fs.realpathSync(app), binary), "Electron Framework escapes the App")
+  const fd = fs.openSync(binary, "r")
+  try { return Fuses.readFuseWire(fd, fs.fstatSync(fd).size).byName } finally { fs.closeSync(fd) }
 }
 
 function entitlements(file, plist, command = run) {
@@ -265,7 +302,7 @@ function zipEntries(file, workspace, command = run) {
   return JSON.parse(command(process.execPath, [__filename, "--inspect-zip", workspace, file]).stdout)
 }
 
-module.exports = { ENTITLEMENTS, run, hash, fileInfo, readJson, within, writeJson, ensureEmpty, dependencies, plistFile, isMachO, treeDigest, inventory, signature, entitlements, normalizeNotes, names, configBinding, parseArgs, markOwnedWork, assertWorkPath, trashWork, zipEntries, inspectZip, validateZipName, validateZipLink, noSymlinkAncestors }
+module.exports = { ENTITLEMENTS, run, hash, fileInfo, readJson, within, writeJson, ensureEmpty, dependencies, plistFile, isMachO, treeDigest, inventory, signature, verifyAsarIntegrity, electronFuses, entitlements, normalizeNotes, names, configBinding, parseArgs, markOwnedWork, assertWorkPath, trashWork, zipEntries, inspectZip, validateZipName, validateZipLink, noSymlinkAncestors }
 if (require.main === module) {
   if (process.argv[2] === "--inspect-zip" && process.argv.length === 5) inspectZip(process.argv[3], process.argv[4]).then((entries) => console.log(JSON.stringify(entries))).catch((error) => { console.error(error.message); process.exitCode = 1 })
   else { console.error("Internal usage: mac-utils.cjs --inspect-zip WORKSPACE ZIP"); process.exitCode = 2 }

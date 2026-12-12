@@ -8,8 +8,12 @@ const { loadConfig, normalizeConfig } = require("./config.cjs")
 
 const TEMPLATE = path.resolve(__dirname, "../assets/desktop-unsigned.yml")
 
-function renderWorkflow(rawConfig) {
+// computerRuntimeVersion: the exact @lemon7cy/computer-use-runtime version the
+// selected Studio commit pins, or "" when it carries no such dependency.
+function renderWorkflow(rawConfig, options = {}) {
   const config = normalizeConfig(rawConfig)
+  const computerRuntimeVersion = options.computerRuntimeVersion ?? ""
+  assert(computerRuntimeVersion === "" || /^\d+\.\d+\.\d+$/.test(computerRuntimeVersion), "Invalid Computer Use runtime version")
   const replacements = {
     RUN_NAME: `DFCode unsigned v${config.version}`,
     VERSION: config.version,
@@ -23,6 +27,7 @@ function renderWorkflow(rawConfig) {
     UPDATE_BASE_URL: config.updateBaseUrl,
     RELEASE_NOTES: `.release-handoff/docs/releases/studio-v${config.version}.md`,
     OTA_NOTES: `.release-handoff/docs/releases/studio-v${config.version}-ota.md`,
+    COMPUTER_RUNTIME_VERSION: computerRuntimeVersion,
   }
   for (const [name, value] of Object.entries(replacements)) {
     assert(typeof value === "string" && !value.includes("${{"), `Workflow expression is not allowed in ${name}`)
@@ -38,8 +43,8 @@ function renderWorkflow(rawConfig) {
   return result
 }
 
-function writeWorkflow(config, output) {
-  const rendered = renderWorkflow(config)
+function writeWorkflow(config, output, options = {}) {
+  const rendered = renderWorkflow(config, options)
   const target = path.resolve(output)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(target, rendered, { flag: "wx" })
@@ -55,7 +60,10 @@ function main(args) {
     options[key] = args[index + 1]
   }
   assert(options["--config"] && options["--output"], "Usage: render-workflow.cjs --config PATH --output PATH")
-  console.log(writeWorkflow(loadConfig(options["--config"]), options["--output"]))
+  // The same Computer Use runtime version prepare passes, read from the checkout.
+  const config = loadConfig(options["--config"])
+  const computerRuntimeVersion = require("./computer-use.cjs").runtimeDependency(config.workspace) ?? ""
+  console.log(writeWorkflow(config, options["--output"], { computerRuntimeVersion }))
 }
 
 if (require.main === module) {

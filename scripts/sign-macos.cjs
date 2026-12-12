@@ -20,7 +20,10 @@ function selectIdentity(config, command = U.run) {
   return selected[0]
 }
 
-function signingOptions(app, engine, entries, command = U.run) {
+// identifiers: real path of a binary -> the code-signing identifier it must
+// keep. codesign invents "<file name>-<content hash>" for a file signed
+// without --identifier, and macOS ties privacy grants to the identifier.
+function signingOptions(app, engine, entries, command = U.run, identifiers = new Map()) {
   engine = fs.realpathSync(engine)
   const apps = new Set(entries.apps.map((file) => fs.realpathSync(file)))
   const entrypoints = new Set([...entries.entrypoints].map((file) => fs.realpathSync(file)))
@@ -31,7 +34,10 @@ function signingOptions(app, engine, entries, command = U.run) {
       if (real === engine) return true
       return fs.statSync(file).isDirectory() ? !(file.endsWith(".app") || file.endsWith(".framework")) : !U.isMachO(file, command)
     },
-    optionsForFile: (file) => ({ entitlements: apps.has(fs.realpathSync(file)) || entrypoints.has(fs.realpathSync(file)) ? [...U.ENTITLEMENTS] : [], hardenedRuntime: true }),
+    optionsForFile: (file) => {
+      const real = fs.realpathSync(file), identifier = identifiers.get(real)
+      return { entitlements: apps.has(real) || entrypoints.has(real) ? [...U.ENTITLEMENTS] : [], hardenedRuntime: true, ...(identifier && { additionalArguments: ["--identifier", identifier] }) }
+    },
   }
 }
 
@@ -70,8 +76,15 @@ async function preflight(config, app, options = {}) {
   if (original.engineVersion !== undefined) assert.equal(original.engineVersion, config.engineVersion)
   assert.deepEqual(Object.keys(original).filter((key) => key !== "engineVersion").sort(), Object.keys(expected).sort(), "Unexpected Engine manifest fields")
   const computerUse = CU.source(config.workspace, "darwin")
-  CU.verifyPackage(config.workspace, "darwin", path.join(app, "Contents/Resources"), computerUse)
+  const resources = path.join(app, "Contents/Resources")
+  CU.verifyPackage(config.workspace, "darwin", resources, computerUse)
+  const identifiers = new Map(Object.entries((options.macIdentifiers || CU.macIdentifiers)(config.workspace, computerUse))
+    .map(([name, identifier]) => [fs.realpathSync(path.join(resources, "computer-use", ...name.split("/"))), identifier]))
+  U.verifyAsarIntegrity(app, deps.plist, command)
+  const fuses = U.electronFuses(app)
+  require("./fuses.cjs").assertDeclaredFuses(deps.electronFuses, fuses)
   const entries = U.inventory(app, deps.plist, command)
+  for (const file of identifiers.keys()) assert(entries.native.includes(file), `Computer Use binary is not an enclosed Mach-O: ${file}`)
   assert(entries.native.includes(engine), "Engine is not a physical enclosed Mach-O")
   entries.entrypoints.add(engine)
   command("/usr/bin/codesign", ["--verify", "--deep", "--strict", "--verbose=2", app])
@@ -85,7 +98,7 @@ async function preflight(config, app, options = {}) {
     assert(command("/usr/bin/lipo", ["-archs", file]).stdout.trim().split(/\s+/).includes("arm64"), `Missing arm64: ${file}`)
   }
   validateInputBinding(config, app, options.binding)
-  return { app, identity, deps, contract, computerUse, lock, engine, directory, manifestFile, original, expected, entries, inputSignatures, normalization: original.binarySha256 !== expected.binarySha256 ? { old: original.binarySha256, actualCiBinarySha256: expected.binarySha256, reason: "CI packaging ad-hoc signature changed Engine bytes after its source manifest was produced; verified archive, complete ad-hoc signatures, source fields and skill tree remain bound" } : null }
+  return { app, identity, deps, contract, computerUse, identifiers, fuses, lock, engine, directory, manifestFile, original, expected, entries, inputSignatures, normalization: original.binarySha256 !== expected.binarySha256 ? { old: original.binarySha256, actualCiBinarySha256: expected.binarySha256, reason: "CI packaging ad-hoc signature changed Engine bytes after its source manifest was produced; verified archive, complete ad-hoc signatures, source fields and skill tree remain bound" } : null }
 }
 
 async function signMac(config, app, options = {}) {
@@ -93,7 +106,7 @@ async function signMac(config, app, options = {}) {
   const plan = { status: "preflight-passed", execute: Boolean(options.execute), app: checked.app, version: config.version, engineVersion: config.engineVersion, identity: checked.identity, normalization: checked.normalization, counts: { native: checked.entries.native.length, apps: checked.entries.apps.length, frameworks: checked.entries.frameworks.length } }
   if (!options.execute) return plan
   const command = options.run || U.run, reportFile = options.reportFile || path.join(config.outputDir, "reports/mac-sign.json")
-  const report = { ...plan, status: "signing", configBinding: U.configBinding(config), source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, ...(checked.computerUse && { computerUse: checked.computerUse }) }, tools: checked.deps.versions, inputSignatures: checked.inputSignatures, startedAt: new Date().toISOString(), appLaunchTest: "not-performed", notarized: false }
+  const report = { ...plan, status: "signing", configBinding: U.configBinding(config), source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, ...(checked.computerUse && { computerUse: CU.summary(checked.computerUse) }) }, tools: checked.deps.versions, inputSignatures: checked.inputSignatures, startedAt: new Date().toISOString(), appLaunchTest: "not-performed", notarized: false }
   U.writeJson(reportFile, report)
   try {
     if (checked.normalization) {
@@ -106,7 +119,7 @@ async function signMac(config, app, options = {}) {
     const engineHash = U.hash(checked.engine)
     U.writeJson(checked.manifestFile, { ...checked.original, binarySha256: engineHash })
     report.phase = "sign-bundle"; U.writeJson(reportFile, report)
-    await checked.deps.signAsync({ app: checked.app, identity: checked.identity.fingerprint, platform: "darwin", type: "distribution", version: checked.deps.electronVersion, preAutoEntitlements: false, preEmbedProvisioningProfile: false, strictVerify: true, ...signingOptions(checked.app, checked.engine, checked.entries, command) })
+    await checked.deps.signAsync({ app: checked.app, identity: checked.identity.fingerprint, platform: "darwin", type: "distribution", version: checked.deps.electronVersion, preAutoEntitlements: false, preEmbedProvisioningProfile: false, strictVerify: true, ...signingOptions(checked.app, checked.engine, checked.entries, command, checked.identifiers) })
     command("/usr/bin/codesign", ["--verify", "--deep", "--strict", "--verbose=2", checked.app])
     const verified = []
     for (const file of [...checked.entries.native, ...checked.entries.frameworks, ...checked.entries.apps]) {
@@ -115,8 +128,12 @@ async function signMac(config, app, options = {}) {
         assert(details.runtime, `Hardened runtime missing: ${file}`)
         for (const key of U.ENTITLEMENTS) assert.equal(entitlementValues[key], true, `Missing entitlement ${key}: ${file}`)
       } else assert.equal(Object.keys(entitlementValues).length, 0, `Library has unexpected entitlements: ${file}`)
+      const expectedIdentifier = checked.identifiers.get(file)
+      if (expectedIdentifier) assert.equal(details.identifier, expectedIdentifier, `Computer Use binary lost its code-signing identifier: ${file}`)
       verified.push({ path: path.relative(checked.app, file) || ".", ...details, entitlements: entitlementValues })
     }
+    const asarIntegrity = U.verifyAsarIntegrity(checked.app, checked.deps.plist, command)
+    assert.deepEqual(U.electronFuses(checked.app), checked.fuses, "Signing changed the Electron fuses")
     assert.equal(U.hash(checked.engine), engineHash, "Engine changed during bundle signing")
     checked.contract.validateStage(checked.lock, checked.directory)
     const environment = { ...process.env, NO_PROXY: "127.0.0.1,localhost,::1" }
@@ -129,7 +146,7 @@ async function signMac(config, app, options = {}) {
     for (const name of ["CONFIG", "DATA", "CACHE", "STATE"]) { const directory = path.join(probe, name.toLowerCase()); fs.mkdirSync(directory); environment[`XDG_${name}_HOME`] = directory }
     const engineVersion = command(checked.engine, ["--version"], { cwd: probe, env: environment, timeout: 30_000 }).stdout.trim()
     assert.equal(engineVersion, config.engineVersion, "Signed Engine reports an unexpected version")
-    Object.assign(report, { status: "signed-and-verified", phase: "complete", signatureVerified: true, engineVersion, signedEngineSha256: engineHash, manifestSha256: U.hash(checked.manifestFile), appTree: U.treeDigest(checked.app), verified, finishedAt: new Date().toISOString() })
+    Object.assign(report, { status: "signed-and-verified", phase: "complete", signatureVerified: true, electronFuses: checked.fuses, asarIntegrity, computerUseIdentifiers: Object.fromEntries([...checked.identifiers].map(([file, identifier]) => [path.relative(checked.app, file), identifier])), engineVersion, signedEngineSha256: engineHash, manifestSha256: U.hash(checked.manifestFile), appTree: U.treeDigest(checked.app), verified, finishedAt: new Date().toISOString() })
     U.writeJson(reportFile, report)
     return report
   } catch (error) { report.status = "failed"; report.error = error.message; U.writeJson(reportFile, report); throw error }

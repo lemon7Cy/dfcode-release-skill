@@ -154,3 +154,22 @@ test("Windows publication binds source, certificate, notes and exact native deli
   fs.appendFileSync(files[0].path, " changed")
   assert.throws(() => windowsPublicationInputs(config))
 })
+
+test("a checkout pinning the private Computer Use package needs an explicit token, which never leaks", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "dfcode-install-token-"))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(root, "packages/desktop"), { recursive: true })
+  fs.writeFileSync(path.join(root, "packages/desktop/package.json"), JSON.stringify({ dependencies: { "@lemon7cy/computer-use-runtime": "0.3.2" } }))
+  fs.writeFileSync(path.join(root, "bun.lock"), '"@lemon7cy/computer-use-runtime@0.3.2"')
+  // No silent fallback to the broad GitHub CLI token: nothing runs without one.
+  const calls = []
+  assert.throws(() => installFrozenDependencies(root, (...args) => calls.push(args), {}), /GITHUB_PACKAGES_TOKEN.*read:packages/)
+  assert.deepEqual(calls, [])
+  installFrozenDependencies(root, (...args) => calls.push(args), { GITHUB_PACKAGES_TOKEN: "mine" })
+  assert.deepEqual(calls, [["bun", ["install", "--frozen-lockfile"], { cwd: root }]])
+  // Bun's registry refusal becomes an actionable message without the token.
+  const refusal = () => installFrozenDependencies(root, () => {
+    throw new Error("bun failed (1): error: GET https://npm.pkg.github.com/@lemon7cy%2fcomputer-use-runtime - 401 mine")
+  }, { GITHUB_PACKAGES_TOKEN: "mine" })
+  assert.throws(refusal, (error) => /read:packages/.test(error.message) && !error.message.includes("mine"))
+})

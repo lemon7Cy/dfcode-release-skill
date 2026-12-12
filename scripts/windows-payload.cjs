@@ -8,7 +8,7 @@ const IO = require("./io.cjs")
 const hash = (data) => createHash("sha256").update(data).digest("hex")
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
 const SHA = /^[a-f0-9]{64}$/
-const FUSE_NAMES = ["RunAsNode", "EnableCookieEncryption", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments", "EnableEmbeddedAsarIntegrityValidation", "OnlyLoadAppFromAsar", "LoadBrowserProcessSpecificV8Snapshot", "GrantFileProtocolExtraPrivileges"]
+const Fuses = require("./fuses.cjs")
 
 function noLinks(file) {
   for (let current = path.resolve(file); ; current = path.dirname(current)) {
@@ -248,23 +248,8 @@ function electronMetadata(file, pe, asar) {
       }
     }
     assert(resourceNames.has("resources/app.asar"), "Missing application ASAR integrity resource")
-    const sentinel = Buffer.from("dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX"), matches = [], chunkSize = 1024 ** 2
-    let tail = Buffer.alloc(0)
-    const programSize = pe.securityOffset || pe.size
-    for (let position = 0; position < programSize; position += chunkSize) {
-      const bytes = readAt(fd, Math.min(chunkSize, programSize - position), position), buffer = Buffer.concat([tail, bytes])
-      for (let offset = buffer.indexOf(sentinel); offset !== -1; offset = buffer.indexOf(sentinel, offset + 1)) {
-        const absolute = position - tail.length + offset
-        if (!matches.includes(absolute)) matches.push(absolute)
-      }
-      tail = buffer.subarray(Math.max(0, buffer.length - sentinel.length + 1))
-    }
-    assert.equal(matches.length, 1, "Expected exactly one Electron fuse sentinel")
-    const wire = readAt(fd, 10, matches[0] + sentinel.length)
-    assert.equal(wire[0], 1, "Unsupported Electron fuse version"); assert.equal(wire[1], 8, "Unexpected Electron fuse count")
-    const values = [...wire.subarray(2)]
-    assert(values.every((value) => [48, 49, 114].includes(value)), "Invalid Electron fuse value")
-    const fuses = { offset: matches[0], version: 1, length: 8, values, ...Object.fromEntries(FUSE_NAMES.map((name, index) => [name, values[index]])) }
+    const wire = Fuses.readFuseWire(fd, pe.securityOffset || pe.size)
+    const fuses = { offset: wire.offset, version: 1, length: Fuses.NAMES.length, values: wire.values, ...wire.byName }
     return { embeddedIntegrity: embedded, fuses }
   } finally { fs.closeSync(fd) }
 }
@@ -325,6 +310,7 @@ function verifyPayload(config, root, options = {}) {
   const packaging = options.packagingConfig?.packageJson
   if (packaging) for (const key of ["name", "version", "main", "type"]) assert.equal(pkg[key], packaging[key], `Packaged ${key} differs from packaging input`)
   const metadata = electronMetadata(path.join(root, "DFCode.exe"), main, asar)
+  Fuses.assertDeclaredFuses(options.packagingConfig?.packageJson?.build?.electronFuses, metadata.fuses)
   return { root, passed: true, signed, files, peFiles, engine, skill, update, asar, ...metadata, signatureTrustChecked: false }
 }
 

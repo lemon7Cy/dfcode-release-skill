@@ -170,9 +170,11 @@ async function verifyAndExtractInput(config, options = {}) {
   otaEntries.push({ name: 'release.json', text: fs.readFileSync(originalManifest, 'utf8').replace(/^\uFEFF/, '') });
   const originalOta = verifyFullOtaEntries(otaEntries, { ...config, otaNotesFile: path.join(root, `studio-v${config.version}-ota.md`) }, { platform: 'win32', arch: 'x64' }, 'unsigned', req('js-yaml'));
   const verifiedPayload = payload.verifyPayload(config, payloadRoot, { signed: false, packagingConfig });
+  // The signing checkout's own install must pin the same Computer Use runtime
+  // CI packaged: same package version, source commit and helper bytes.
   const expectedCU = CU.source(config.workspace, 'win32');
-  if (expectedCU?.shared || receipt.computerUse || buildInfo.computerUse)
-    assert.deepEqual(buildInfo.computerUse ?? null, expectedCU, 'Windows signing checkout CU provenance mismatch');
+  if (expectedCU?.shared || expectedCU?.package || receipt.computerUse || buildInfo.computerUse)
+    assert.deepEqual(buildInfo.computerUse ?? null, CU.summary(expectedCU), 'Windows signing checkout CU provenance mismatch');
   CU.verifyPackage(config.workspace, 'win32', path.join(payloadRoot, 'resources'), expectedCU, verifiedPayload.asar.packageJson);
   assert.equal(hashFile(receipt.artifact.path), receipt.artifact.sha256, 'Input archive changed during extraction');
   return { input: { artifact: receipt.artifact, reportFile: receipt.reportFile, reportSha256: receipt.reportSha256 }, build: receipt.build,

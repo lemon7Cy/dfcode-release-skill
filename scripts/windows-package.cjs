@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 const { createHash } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const zlib = require('node:zlib');
 const { run, hashFile, requireFromStudio, writeJson } = require('./io.cjs');
 const { inside, canonical } = require('./config.cjs');
@@ -60,18 +61,33 @@ function validateToolchain(config, input, deps = dependencies(config), command =
   assert.deepEqual(sourcePackage.build, input.packagingConfig.build, 'CI packaging configuration differs from the source pin');
   return { node: process.versions.node, bun, electron, electronBuilder: deps.electronBuilder, appBuilderLib: deps.appBuilderLib, sourcePinVerified: true };
 }
+const WINDOWS_EXTRA_RESOURCES = [
+  [{ from: 'node_modules/@lemon7cy/computer-use-runtime/win32-x64/native', to: 'computer-use/native', filter: ['dfcode-computer-use.exe'] }],
+  [{ from: '${env.STUDIO_COMPUTER_WIN_X64_RUNTIME}', to: 'computer-use/native', filter: ['dfcode-computer-use.exe', 'manifest.json'] }],
+];
+// Every fuse electron-builder writes, as package.json names them.
+const REVIEWED_FUSES = new Set(require('./fuses.cjs').NAMES.map(name => name[0].toLowerCase() + name.slice(1)));
 function createBuilderConfig(config, desktopPackage, payload, output, electron) {
   const build = desktopPackage.build;
-  const allowedBuild = new Set(['beforePack', 'protocols', 'appId', 'productName', 'artifactName', 'files', 'mac', 'win', 'nsis', 'directories', 'electronDist', 'extraResources']);
+  const allowedBuild = new Set(['beforePack', 'protocols', 'appId', 'productName', 'artifactName', 'files', 'mac', 'win', 'nsis', 'directories', 'electronDist', 'extraResources', 'electronFuses']);
   const allowedWin = new Set(['extraResources', 'icon', 'target', 'requestedExecutionLevel', 'signExecutable', 'signExts', 'signtoolOptions']);
   for (const key of Object.keys(build)) assert(allowedBuild.has(key), `Review unsupported packaging setting before repackaging: ${key}`);
   for (const key of Object.keys(build.win || {})) assert(allowedWin.has(key), `Review unsupported Windows setting before repackaging: ${key}`);
   // --prepackaged already contains the native modules and CU resources. Do
   // not run the Mac build hook or copy another helper over the signed payload.
   if (build.beforePack !== undefined) assert.equal(build.beforePack, './scripts/build-macos-window-controls.mjs');
-  if (build.win?.extraResources !== undefined) assert.deepEqual(build.win.extraResources, [
-    { from: '${env.STUDIO_COMPUTER_WIN_X64_RUNTIME}', to: 'computer-use/native', filter: ['dfcode-computer-use.exe', 'manifest.json'] },
-  ], 'Unreviewed Windows extraResources');
+  // The Computer Use helper, from the runtime package (current) or from the
+  // fetched asset (a commit from before the package). Either way it is already
+  // inside the prepackaged payload and is not copied again.
+  if (build.win?.extraResources !== undefined) assert(WINDOWS_EXTRA_RESOURCES.some(reviewed => isDeepStrictEqual(build.win.extraResources, reviewed)), 'Unreviewed Windows extraResources');
+  // Fuses are written into the Electron executable when CI packs the app.
+  // --prepackaged reuses that executable, so they are already in the payload:
+  // nothing is flipped again here, and signing must not change them (the
+  // payload comparison holds every PE to "Authenticode only").
+  if (build.electronFuses !== undefined) {
+    assert(build.electronFuses && typeof build.electronFuses === 'object' && !Array.isArray(build.electronFuses), 'Malformed electronFuses');
+    for (const [name, value] of Object.entries(build.electronFuses)) assert(REVIEWED_FUSES.has(name) && typeof value === 'boolean', `Review unsupported Electron fuse before repackaging: ${name}`);
+  }
   if (build.protocols !== undefined) assert.deepEqual(build.protocols, [{ name: 'DFCode', schemes: ['dfcode'] }], 'Unreviewed protocol registration');
   assert.equal(build.appId, 'ai.dfcode.studio'); assert.equal(build.productName, 'DFCode');
   assert.equal(build.artifactName, 'DFCode-${version}-${arch}.${ext}');

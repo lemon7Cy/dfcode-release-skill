@@ -96,6 +96,16 @@ const pin = {
   windowsCu: "7eab3cd592392f2df9e1c94f6944b6d0b1235f9b",
   electron: "44.11.5",
   nodeVersion: "24.24.0",
+  identity: {
+    name: "DFCode Computer Use",
+    bundleId: "ai.dfcode.studio.computer-use",
+    executable: "dfcode-computer-use",
+    companion: "dfcode-app-cast-helper",
+    companionId: "ai.dfcode.studio.computer-use.capture",
+    icon: "dfcode-icon.icns",
+    support: "DFCode/Computer Use",
+  },
+  iconSha256: sha("icon"),
 }
 const base = "node_modules/@deepseek-ai/dsh"
 const modules = base + "/node_modules/@deepseek-ai"
@@ -124,6 +134,8 @@ test("source pins drive Windows checkout, both runtime steps and the beta workfl
       'export const WINDOWS_CU_REVISION = "' + pin.windowsCu + '"',
     ].join("\n"),
   )
+  write(root, desktop + "computer-identity.json", pin.identity)
+  write(root, desktop + "build/" + pin.identity.icon, "icon")
   assert.deepEqual(Dsh.source(root), pin)
   const config = {
     version: "0.3.40-beta.1",
@@ -183,13 +195,20 @@ function fixture(t, os) {
     write(source, modules + "/dsh-app-cast/native/bin/win32-x64/dsh-app-cast-helper.exe", "cast")
     write(source, base + "/node_modules/koffi/package.json", "{}")
   } else {
-    const dir = modules + "/dsh-cua-macos/native/bin/darwin-arm64",
-      bundle = "b".repeat(64)
-    const app = dir + "/" + bundle + "/DSH Computer Use.app/Contents/"
-    write(source, dir + "/current.json", { bundle })
-    helper = app + "MacOS/dsh-cua-native"
-    write(source, app + "Helpers/dsh-app-cast-helper", "cast")
-    write(source, app + "Info.plist", "plist")
+    const id = pin.identity
+    const app = id.name + ".app/Contents/"
+    helper = app + "MacOS/" + id.executable
+    write(source, app + "Helpers/" + id.companion, "cast")
+    write(source, app + "Info.plist", {
+      CFBundleName: id.name,
+      CFBundleDisplayName: id.name,
+      CFBundleExecutable: id.executable,
+      CFBundleIdentifier: id.bundleId,
+      CFBundleIconFile: id.icon,
+    })
+    write(source, app + "Resources/" + id.icon, "icon")
+    for (const name of ["deepseek-harness", "cua-driver", "frame-forwarding"])
+      write(source, app + "Resources/LICENSE." + name, "notice")
   }
   for (const [key, file] of Object.entries({
     helper,
@@ -206,7 +225,9 @@ function fixture(t, os) {
     Dsh.verifyResources(out, os, pin, {
       ...(expected ? { expected } : { stage: source }),
       isMachO: () => false,
-      display: () => "Identifier=example.dsh",
+      readInfo: (file) => JSON.parse(fs.readFileSync(file, "utf8")),
+      display: (file) =>
+        "Identifier=" + (file.endsWith(pin.identity.executable) ? pin.identity.bundleId : pin.identity.companionId),
     })
   return { source, out, check, helper, receipt, target }
 }
@@ -281,4 +302,24 @@ test("only IL-only AnyCPU DLLs from the staged provider can use an I386 header",
     assert.throws(() => PE.verifyArchitecture(read(flags), name), /architecture/)
   buf.write("NOPE", 608)
   assert.throws(() => PE.verifyArchitecture(read(1), name), /architecture/)
+})
+
+test("macOS rejects a mismatched display name, stale icon, additional helper or CI signing identity", (t) => {
+  const f = fixture(t, "darwin"),
+    id = pin.identity,
+    app = id.name + ".app/Contents/"
+  const proof = f.check()
+  const name = path.join(f.out, app, "Info.plist")
+  const info = JSON.parse(fs.readFileSync(name))
+  fs.writeFileSync(name, JSON.stringify({ ...info, CFBundleDisplayName: "Other" }))
+  assert.throws(() => f.check(), /identity/)
+  fs.writeFileSync(name, JSON.stringify(info))
+  write(f.out, app + "Resources/" + id.icon, "unrelated")
+  assert.throws(() => f.check(), /icon/)
+  write(f.out, app + "Resources/" + id.icon, "icon")
+  write(f.out, "old.app/Contents/Info.plist", "old")
+  assert.throws(() => f.check(), /additional application/)
+  const expected = { dsh: { ...pin, target: f.target } }
+  proof.identifiers[f.helper] = "other.identifier"
+  assert.throws(() => Dsh.verifyBuild(expected, { ...expected, assets: proof }), /identifiers/)
 })

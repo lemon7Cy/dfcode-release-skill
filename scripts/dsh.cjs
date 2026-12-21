@@ -52,7 +52,17 @@ function source(workspace) {
   assert(/^[a-f0-9]{40}$/.test(windowsCu), "Invalid Windows CU commit")
   const electron = pkg.devDependencies?.electron
   assert(/^44\.\d+\.\d+$/.test(electron), "Review the Electron release before staging DSH")
-  return { version, commit, windowsCu, electron, nodeVersion }
+  const identity = json(path.join(desktop, "computer-identity.json"))
+  assert.equal(identity.name, "DFCode Computer Use", "Unexpected Mac app name")
+  assert.equal(identity.bundleId, "ai.dfcode.studio.computer-use", "Unexpected Mac permission identity")
+  assert.equal(identity.companionId, "ai.dfcode.studio.computer-use.capture", "Unexpected Mac capture identity")
+  for (const key of ["executable", "companion", "icon"])
+    assert(
+      typeof identity[key] === "string" && /^dfcode-[a-z.-]+$/.test(identity[key]),
+      "Unreviewed Computer Use file name",
+    )
+  const iconSha256 = hash(fs.readFileSync(path.join(desktop, "build", identity.icon)))
+  return { version, commit, windowsCu, electron, nodeVersion, identity, iconSha256 }
 }
 
 // Different installations of the same Chrome extension must receive the
@@ -86,6 +96,7 @@ function verifyApp(workspace, resources, cu) {
   const names = { ...cu.chrome?.files }
   if (cu.dsh)
     for (const name of [
+      "computer-identity.json",
       "dsh-plugin.mjs",
       "dsh-host.mjs",
       "dsh-runtime.mjs",
@@ -122,7 +133,17 @@ function files(root) {
   return result.sort()
 }
 
-function layout(root, platform) {
+function macIdentity(app, identity) {
+  return {
+    [app + "MacOS/" + identity.executable]: identity.bundleId,
+    [app + "Helpers/" + identity.companion]: identity.companionId,
+  }
+}
+
+function macPlist(file) {
+  return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", file], { encoding: "utf8" }))
+}
+function layout(root, platform, pin, readInfo) {
   const win = platform === "win32",
     target = win ? "win32-x64" : "darwin-arm64"
   const required = [
@@ -144,13 +165,30 @@ function layout(root, platform) {
       cli + "/node_modules/koffi/package.json",
     )
   } else {
-    const dir = modules + "/dsh-cua-macos/native/bin/darwin-arm64"
-    const { bundle } = json(path.join(root, dir, "current.json"))
-    assert(hex(bundle), "Invalid DSH Mac bundle pin")
-    const app = dir + "/" + bundle + "/DSH Computer Use.app/Contents/"
-    helper = app + "MacOS/dsh-cua-native"
-    cast = app + "Helpers/dsh-app-cast-helper"
-    required.push(app + "Info.plist")
+    const id = pin.identity
+    const app = id.name + ".app/Contents/"
+    const info = readInfo(path.join(root, app, "Info.plist"))
+    assert(
+      info.CFBundleName === id.name &&
+        info.CFBundleDisplayName === id.name &&
+        info.CFBundleIdentifier === id.bundleId &&
+        info.CFBundleExecutable === id.executable &&
+        info.CFBundleIconFile === id.icon,
+      "Unexpected Mac Computer Use identity",
+    )
+    assert.equal(
+      hash(fs.readFileSync(path.join(root, app, "Resources", id.icon))),
+      pin.iconSha256,
+      "Wrong Computer Use icon",
+    )
+    helper = app + "MacOS/" + id.executable
+    cast = app + "Helpers/" + id.companion
+    required.push(
+      app + "Info.plist",
+      app + "Resources/LICENSE.deepseek-harness",
+      app + "Resources/LICENSE.cua-driver",
+      app + "Resources/LICENSE.frame-forwarding",
+    )
   }
   const bound = {
     node: win ? "node.exe" : "node",
@@ -163,9 +201,9 @@ function layout(root, platform) {
 
 // CI compares the actual extraResources against the pre-packaging stage.
 // The full packaged tree digest is subsequently bound to the signed handoff.
-function verifyResources(root, platform, pin, { stage, expected, sameMachO, isMachO, display }) {
+function verifyResources(root, platform, pin, { stage, expected, sameMachO, isMachO, display, readInfo = macPlist }) {
   const info = json(path.join(root, "studio-runtime.json"))
-  const { target, bound, cast, required } = layout(root, platform)
+  const { target, bound, cast, required } = layout(root, platform, pin, readInfo)
   for (const key of ["version", "commit"]) assert.equal(info[key], pin[key], "DSH " + key + " mismatch")
   assert.equal(info.target, target, "DSH target mismatch")
   if (platform === "win32") assert.equal(info.windowsCu, pin.windowsCu, "Windows CU pin mismatch")
@@ -196,8 +234,14 @@ function verifyResources(root, platform, pin, { stage, expected, sameMachO, isMa
     assert.equal(sum.digest("hex"), info.sources?.[name], "DSH provider source hash mismatch: " + name)
   }
   const mac = platform === "darwin"
+  const app = pin.identity.name + ".app/Contents/"
+  if (mac)
+    assert(
+      !names.some((name) => name.includes(".app/Contents/") && !name.startsWith(app)),
+      "An additional application is present in the Computer Use runtime",
+    )
   const signatureFile = (name) =>
-    mac && /\/DSH Computer Use\.app\/Contents\/(?:_CodeSignature\/)?CodeResources$/.test(name)
+    mac && (name === app + "CodeResources" || name === app + "_CodeSignature/CodeResources")
   if (stage) {
     assert(!expected, "Ambiguous DSH verification mode")
     assert.deepEqual(
@@ -233,8 +277,10 @@ function verifyResources(root, platform, pin, { stage, expected, sameMachO, isMa
       assert(id && /^[A-Za-z0-9._-]+$/.test(id), "Missing Mac DSH identity")
       identifiers[name] = id
     }
-    if (stage) proof.identifiers = identifiers
-    else {
+    if (stage) {
+      assert.deepEqual(identifiers, macIdentity(app, pin.identity), "Staged Mac Computer Use signature mismatch")
+      proof.identifiers = identifiers
+    } else {
       assert.deepEqual(
         Object.keys(expected.identifiers || {}).sort(),
         Object.keys(identifiers).sort(),
@@ -253,10 +299,11 @@ function verifyBuild(expected, actual) {
   assert.deepEqual(source, expected, "DSH source provenance mismatch")
   assert(Number.isSafeInteger(assets?.count) && assets.count > 0 && hex(assets.sha256), "Missing DSH receipt")
   if (expected.dsh.target === "darwin-arm64") {
-    const ids = Object.values(assets.identifiers || {})
-    assert(
-      ids.length === 2 && ids.every((id) => typeof id === "string" && /^[A-Za-z0-9._-]+$/.test(id)),
-      "Invalid Mac DSH identifiers",
+    const id = expected.dsh.identity
+    assert.deepEqual(
+      assets.identifiers,
+      macIdentity(id.name + ".app/Contents/", id),
+      "Invalid Mac Computer Use identifiers",
     )
   }
 }

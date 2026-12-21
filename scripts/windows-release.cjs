@@ -255,7 +255,7 @@ async function windowsRelease(config, options = {}) {
       source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, engineVersion: config.engineVersion }, build: input.build,
       input: input.input.artifact, tools,
       signing: { status: 'signed', publisherName: config.windows.publisherName, certificateSha1: config.windows.certificateSha1.toUpperCase(), provider: signingTools.provider,
-        verifiedPeCount: signatures.length, companySignedPeCount: signatures.filter(x => x.identity === 'configured').length, preservedMicrosoftPeCount: signatures.filter(x => x.identity === 'microsoft').length },
+        verifiedPeCount: signatures.length, companySignedPeCount: signatures.filter(x => x.identity === 'configured').length, preservedDshVendorPeCount: signatures.filter(x => x.identity === 'dsh-vendor').length, preservedMicrosoftPeCount: signatures.filter(x => x.identity === 'microsoft').length },
       stages: state.stages, files: state.stages['metadata-verified'].result.files,
       acceptance: { engineVersionCliVerified: true, cleanInstallation: false, applicationStartup: false, installedUninstaller: false, actualOtaUpgrade: false, userDataRetention: false, windowsAccepted: false },
       publication: { github: false, admin: false }, generatedAt: new Date().toISOString() };

@@ -7,7 +7,7 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 
 const SENTINEL = Buffer.from("dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX")
-const NAMES = ["RunAsNode", "EnableCookieEncryption", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments", "EnableEmbeddedAsarIntegrityValidation", "OnlyLoadAppFromAsar", "LoadBrowserProcessSpecificV8Snapshot", "GrantFileProtocolExtraPrivileges"]
+const NAMES = ["RunAsNode", "EnableCookieEncryption", "EnableNodeOptionsEnvironmentVariable", "EnableNodeCliInspectArguments", "EnableEmbeddedAsarIntegrityValidation", "OnlyLoadAppFromAsar", "LoadBrowserProcessSpecificV8Snapshot", "GrantFileProtocolExtraPrivileges", "WasmTrapHandlers"]
 const ON = 0x31, OFF = 0x30, REMOVED = 0x72
 
 // Reads the wire from an open file within [0, end). Returns the sentinel's
@@ -26,12 +26,16 @@ function readFuseWire(fd, end) {
     tail = buffer.subarray(Math.max(0, buffer.length - SENTINEL.length + 1))
   }
   assert.equal(offsets.length, 1, "Expected exactly one Electron fuse sentinel")
-  const wire = Buffer.alloc(2 + NAMES.length)
-  assert.equal(fs.readSync(fd, wire, 0, wire.length, offsets[0] + SENTINEL.length), wire.length, "Truncated Electron fuse wire")
-  assert.equal(wire[0], 1, "Unsupported Electron fuse version"); assert.equal(wire[1], NAMES.length, "Unexpected Electron fuse count")
-  const values = [...wire.subarray(2)]
+  const start = offsets[0] + SENTINEL.length
+  const header = Buffer.alloc(2)
+  assert(start + 2 <= end && fs.readSync(fd, header, 0, 2, start) === 2, "Truncated Electron fuse wire")
+  assert.equal(header[0], 1, "Unsupported Electron fuse version")
+  assert([8, 9].includes(header[1]), "Unexpected Electron fuse count")
+  const wire = Buffer.alloc(header[1])
+  assert(start + 2 + wire.length <= end && fs.readSync(fd, wire, 0, wire.length, start + 2) === wire.length, "Truncated Electron fuse wire")
+  const values = [...wire]
   assert(values.every((value) => [ON, OFF, REMOVED].includes(value)), "Invalid Electron fuse value")
-  return { offset: offsets[0], values, byName: Object.fromEntries(NAMES.map((name, index) => [name, values[index]])) }
+  return { offset: offsets[0], values, byName: Object.fromEntries(NAMES.slice(0, values.length).map((name, index) => [name, values[index]])) }
 }
 
 // The fuses the selected source declares (build.electronFuses, camelCase) must

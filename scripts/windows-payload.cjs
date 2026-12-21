@@ -110,7 +110,26 @@ function peHeader(file) {
     for (let i = 1; i < rawSections.length; i++) assert(rawSections[i].rawOffset >= rawSections[i - 1].rawOffset + rawSections[i - 1].rawSize, "Overlapping PE raw sections")
     const virtualSections = [...sections].sort((a, b) => a.rva - b.rva)
     for (let i = 1; i < virtualSections.length; i++) assert(virtualSections[i].rva >= virtualSections[i - 1].rva + Math.max(virtualSections[i - 1].virtualSize, virtualSections[i - 1].rawSize), "Overlapping PE virtual sections")
-    return { machine, machineName: machine === 0x8664 ? "AMD64" : machine === 0x14c ? "I386" : `0x${machine.toString(16)}`, size, signed: securitySize > 0, securityOffset, securitySize, checksumOffset: optionalOffset + 64, securityDirectoryOffset: optionalOffset + directoryOffset + 32, resourceRva: optional.readUInt32LE(directoryOffset + 16), resourceSize: optional.readUInt32LE(directoryOffset + 20), sections }
+    // An AnyCPU .NET library can use an I386 PE header. Only count pure
+    // managed IL with a real CLR metadata directory and no 32-bit requirement.
+    let anyCpu = false
+    if (machine === 0x14c && directoryCount >= 15 && (head.readUInt16LE(22) & 0x2000)) {
+      const locate = (rva, length) => {
+        const section = sections.find(s => rva >= s.rva && rva + length <= s.rva + s.rawSize)
+        return section && section.rawOffset + rva - section.rva
+      }
+      const cli = optional.readUInt32LE(directoryOffset + 14 * 8)
+      const bytes = optional.readUInt32LE(directoryOffset + 14 * 8 + 4)
+      const offset = cli && bytes >= 72 && locate(cli,bytes)
+      if (offset) {
+        const clr = readAt(fd,72,offset), flags = clr.readUInt32LE(16)
+        const length = clr.readUInt32LE(12)
+        const metadata = length >= 16 && locate(clr.readUInt32LE(8), length)
+        anyCpu = Boolean(clr.readUInt32LE(0) === 72 && (flags & 1) && !(flags & 0x20012) &&
+          metadata && readAt(fd,4,metadata).toString("ascii") === "BSJB")
+      }
+    }
+    return { ...(anyCpu && { anyCpu }), machine, machineName: machine === 0x8664 ? "AMD64" : machine === 0x14c ? "I386" : `0x${machine.toString(16)}`, size, signed: securitySize > 0, securityOffset, securitySize, checksumOffset: optionalOffset + 64, securityDirectoryOffset: optionalOffset + directoryOffset + 32, resourceRva: optional.readUInt32LE(directoryOffset + 16), resourceSize: optional.readUInt32LE(directoryOffset + 20), sections }
   } finally { fs.closeSync(fd) }
 }
 
@@ -249,7 +268,7 @@ function electronMetadata(file, pe, asar) {
     }
     assert(resourceNames.has("resources/app.asar"), "Missing application ASAR integrity resource")
     const wire = Fuses.readFuseWire(fd, pe.securityOffset || pe.size)
-    const fuses = { offset: wire.offset, version: 1, length: Fuses.NAMES.length, values: wire.values, ...wire.byName }
+    const fuses = { offset: wire.offset, version: 1, length: wire.values.length, values: wire.values, ...wire.byName }
     return { embeddedIntegrity: embedded, fuses }
   } finally { fs.closeSync(fd) }
 }
@@ -271,6 +290,12 @@ function skillTreeHash(root) {
   return { sha256: digest.digest("hex"), files: count }
 }
 
+function verifyArchitecture(pe, file) {
+  const name = file.replace(/^win-unpacked\//, "")
+  const managed = pe.anyCpu === true && /^resources\/dsh\/node_modules\/@deepseek-ai\/dsh\/node_modules\/@deepseek-ai\/dsh-cua-windows\/native\/bin\/win-x64\/(?:[a-zA-Z-]+\/)?[^/]+\.dll$/i.test(name)
+  assert.equal(pe.machine, name === "resources/elevate.exe" || managed ? 0x14c : 0x8664, "Unexpected PE architecture: " + file)
+}
+
 function verifyPayload(config, root, options = {}) {
   root = path.resolve(root)
   const signed = options.signed === true, files = inventoryTree(root), peFiles = []
@@ -278,7 +303,7 @@ function verifyPayload(config, root, options = {}) {
   for (const entry of files) {
     const pe = inspectPe(path.join(root, entry.file))
     if (!pe) { assert(!/\.(exe|dll|node)$/i.test(entry.file), `Executable extension without PE header: ${entry.file}`); continue }
-    assert.equal(pe.machine, entry.file === "resources/elevate.exe" ? 0x14c : 0x8664, `Unexpected PE architecture: ${entry.file}`)
+    verifyArchitecture(pe, entry.file)
     if (signed) assert(pe.signed, `Missing PE certificate table: ${entry.file}`)
     peFiles.push({ ...entry, ...pe })
   }
@@ -314,4 +339,4 @@ function verifyPayload(config, root, options = {}) {
   return { root, passed: true, signed, files, peFiles, engine, skill, update, asar, ...metadata, signatureTrustChecked: false }
 }
 
-module.exports = { safeName, nameRegistry, noLinks, inventoryTree, inspectPe, peContentDigest, verifyAsar, verifyPayload, skillTreeHash }
+module.exports = { verifyArchitecture, safeName, nameRegistry, noLinks, inventoryTree, inspectPe, peContentDigest, verifyAsar, verifyPayload, skillTreeHash }

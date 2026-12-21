@@ -22,9 +22,9 @@ Config shape (commit tokens must be replaced with actual 40-character lowercase 
   "schemaVersion": 1,
   "attempt": 1,
   "version": "0.2.27",
-  "studioRepository": "wbz0429/dfcode-studio",
+  "studioRepository": "Xingyuan-Shusuan/Sayreason-studio",
   "studioCommit": "FULL_STUDIO_SHA",
-  "engineRepository": "wbz0429/xingyuanshusuan-dfcode",
+  "engineRepository": "Xingyuan-Shusuan/xingyuanshusuan-dfcode",
   "engineCommit": "FULL_ENGINE_SHA",
   "engineVersion": "RESOLVED_ENGINE_VERSION",
   "buildRepository": "lemon7Cy/dfcode-studio",
@@ -84,6 +84,18 @@ For Mac-to-Windows transfer, copy the collected `unsigned-ci` inputs and `report
 ## Computer Use packaging
 
 The selected Studio commit decides how Computer Use (CU) reaches the build. The release operator still supplies only the Studio and Engine commits; changing CU belongs in Studio before a release commit is chosen.
+
+### DSH and Electron 44
+
+Use the Studio commit that carries the corrected `resources` → `.` mapping filtered to `dsh/**/*`. A matcher rooted at `resources/dsh` omits the CLI dependency tree. The private host package continues to provide policy and ownership. Its exact version can include a prerelease suffix such as `0.3.5-integration.3`. The manifest and frozen Bun lock must match.
+
+- **Inputs.** The Studio runtime module pins DSH, its source revision and the Windows CU commit. For this route, `DFCODE_ENGINE_READ_TOKEN` also needs repository read access to `lemon7Cy/dfcode-computer-use`. The Windows job checks out that commit and its pinned public upstream submodule. Confirm permissions separately. Secret names alone cannot establish access.
+- **Runners.** Both jobs fetch Node 24.24.0 and the DSH 0.3.0-rc.4 CLI into a fresh runner directory. The bootstrap validates the archive digests, disables npm install scripts and leaves the build toolchain's Node unchanged. Windows uses SDK 10.0.405 and an x64 VS shell. No signing credentials belong on CI.
+- **Provenance.** Check BUILD-INFO on both platforms. Host package, DSH helper, platform, authorization code, Chrome files and packaged resource tree are bound to the handoff. Stage mismatches, missing CI evidence and unsupported source revisions stop the build. Electron fuse layout v1 permits exactly eight or nine entries. DSH builds use the nine-entry Electron 44 layout.
+- **Signing.** Use the same skill revision and selected Studio source on both machines. Preserve the Mac application helper and capture helper identifiers. A Windows PE with an I386 header is accepted under the provider only for managed IL-only AnyCPU libraries. Existing vendor signatures require the reviewed relative path, SHA-256, publisher, timestamp and valid Authenticode trust. Changes to upstream inputs require review of `assets/dsh-windows-vendors.json` before signing. Never generate that file from an unverified signing input.
+- **Upgrade.** After a separately authorized installation or OTA test, re-load the exported Chrome extension in a test profile. Validate user consent, focus, cancellation, extension reconnect and one known field write. A resource check alone cannot verify these behaviors.
+
+### Earlier packaging contracts
 
 **Runtime package (Studio from 2026-12-10).** `packages/desktop/package.json` pins `@lemon7cy/computer-use-runtime` to an exact version that `bun.lock` also holds. The package is private on GitHub Packages and carries the host modules, the Developer-ID-signed macOS helper, PiP addon and patched Cua SDK, the Windows helper, and a `manifest.json` listing every file's size and SHA-256. Nothing native is compiled or fetched while packaging.
 

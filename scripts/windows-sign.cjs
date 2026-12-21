@@ -9,6 +9,21 @@ const SHA1 = /^[A-Fa-f0-9]{40}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const MICROSOFT_SUBJECT = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US';
 const MICROSOFT_FILES = new Set(['d3dcompiler_47.dll', 'dxil.dll']);
+// Preserve a vendor signature only for the reviewed file at its exact
+// DSH-relative path, after both Authenticode and SignTool verification.
+function pinnedDshVendor(file, sha256, publisher, keepMicrosoft) {
+  const marker = '/resources/dsh/';
+  const absolute = path.resolve(file).split(path.sep).join('/');
+  const start = absolute.lastIndexOf(marker);
+  if (start < 0 || start !== absolute.indexOf(marker)) return false;
+  const name = absolute.slice(start + marker.length);
+  const inventory = require('../assets/dsh-windows-vendors.json');
+  if (!Object.hasOwn(inventory, name)) return false;
+  const [vendor, digest] = inventory[name];
+  if (!keepMicrosoft && (vendor === 'Microsoft Corporation' || vendor === '.NET')) return false;
+  return sha256 === digest && publisher === vendor;
+}
+
 const WINDOWS_KEYS = new Set(['publisherName', 'certificateSha1', 'keypairAlias', 'smctlPath', 'signtoolPath',
   'powershellPath', 'timestampUrl', 'preserveMicrosoftSignatures']);
 const STATES = new Set(['prepared', 'signing', 'uncertain', 'verified', 'committed']);
@@ -278,6 +293,9 @@ function createSigningApi(dependencies = {}) {
       } else if (trusted && windows.preserveMicrosoftSignatures && MICROSOFT_FILES.has(path.basename(file).toLowerCase()) &&
                  value.signerSubject === MICROSOFT_SUBJECT && value.publisherName === 'Microsoft Corporation') {
         value.identity = 'microsoft'; value.valid = true;
+      } else if (trusted && pinnedDshVendor(file, before, value.publisherName, windows.preserveMicrosoftSignatures)) {
+        value.identity = ['Microsoft Corporation', '.NET'].includes(value.publisherName) ? 'microsoft' : 'dsh-vendor';
+        value.valid = true;
       }
     }
     requireValue(hashFile(file) === before && fs.statSync(file).size === header.size, 'Signature target changed during verification');
@@ -440,5 +458,5 @@ function createSigningApi(dependencies = {}) {
 }
 
 const production = createSigningApi();
-module.exports = { ...production, createSigningApi, MICROSOFT_SUBJECT, ordinaryPath, inside, hashFile, peHeader,
+module.exports = { ...production, pinnedDshVendor, createSigningApi, MICROSOFT_SUBJECT, ordinaryPath, inside, hashFile, peHeader,
   originalContent, verifyOriginalContent };

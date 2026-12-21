@@ -67,7 +67,11 @@ test("has only draft input, no artifact storage or signing credentials, and pres
   assert.deepEqual([...dispatch.matchAll(/^      ([a-z_]+):$/gm)].map((match) => match[1]), ["draft_release_tag"])
   assert.match(dispatch, /required: true/)
   assert.doesNotMatch(text, /actions\/(?:upload|download)-artifact|actions\/cache|notarytool|signtool|KEYLOCKER|WINDOWS_PFX|MACOS_CSC|APPLE_API|DFCODE_ADMIN/)
-  assert.deepEqual([...new Set([...text.matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]))], ["DFCODE_ENGINE_READ_TOKEN"])
+  assert.deepEqual([...new Set([...text.matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]))], ["DFCODE_ENGINE_READ_TOKEN", "CU_PACKAGES_READ_TOKEN"])
+  const packageReads = text.split("\n").filter(line => line.includes("secrets.CU_PACKAGES_READ_TOKEN"))
+  assert.equal(packageReads.length, 2)
+  for (const line of packageReads) assert.equal(line.trim(),
+    "GITHUB_PACKAGES_TOKEN: ${{ secrets.CU_PACKAGES_READ_TOKEN || secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}")
   assert.match(text, /DFCODE_REQUIRE_CODE_SIGNING: "0"/)
   assert.match(text, /DFCODE_WINDOWS_SIGNING_MODE: none/)
   assert.equal((text.match(/gh release upload/g) || []).length, 2)

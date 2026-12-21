@@ -125,7 +125,7 @@ jobs:
         shell: bash
         env:
           # bunfig.toml reads this for the private @lemon7cy scope (Computer Use runtime).
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.CU_PACKAGES_READ_TOKEN || secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if [[ -n "$DFCODE_COMPUTER_RUNTIME_VERSION" ]]; then
@@ -134,7 +134,7 @@ jobs:
               --output "$RUNNER_TEMP/cu-runtime.json" --write-out '%{http_code}' --header 'Accept: application/vnd.npm.install-v1+json' \
               "https://npm.pkg.github.com/@lemon7cy%2fcomputer-use-runtime")"
             if [[ "$status" != 200 ]]; then
-              echo "cannot read @lemon7cy/computer-use-runtime (HTTP $status). Either give this build repository read access in the package's Manage Actions access settings (used when DFCODE_ENGINE_READ_TOKEN is unset), or make DFCODE_ENGINE_READ_TOKEN a classic token with read:packages." >&2
+              echo "cannot read @lemon7cy/computer-use-runtime (HTTP $status). Check CU_PACKAGES_READ_TOKEN (classic, read:packages) or the configured package access for this repository." >&2
               exit 1
             fi
             node -e 'const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).versions; if (!v?.[process.argv[2]]) { console.error("pinned Computer Use runtime is not published: " + process.argv[2]); process.exit(1) }' \
@@ -306,13 +306,13 @@ jobs:
       - name: Install Studio dependencies
         env:
           # bunfig.toml reads this for the private @lemon7cy scope (Computer Use runtime).
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.CU_PACKAGES_READ_TOKEN || secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
         run: |
           $ErrorActionPreference = "Stop"
           if ($env:DFCODE_COMPUTER_RUNTIME_VERSION) {
             try {
               $index = Invoke-RestMethod -Uri "https://npm.pkg.github.com/@lemon7cy%2fcomputer-use-runtime" -Headers @{ Authorization = "Bearer $env:GITHUB_PACKAGES_TOKEN"; Accept = "application/vnd.npm.install-v1+json" }
-            } catch { throw "cannot read @lemon7cy/computer-use-runtime. Either give this build repository read access in the package's Manage Actions access settings (used when DFCODE_ENGINE_READ_TOKEN is unset), or make DFCODE_ENGINE_READ_TOKEN a classic token with read:packages." }
+            } catch { throw "cannot read @lemon7cy/computer-use-runtime. Check CU_PACKAGES_READ_TOKEN (classic, read:packages) or the configured package access for this repository." }
             if (-not $index.versions.PSObject.Properties[$env:DFCODE_COMPUTER_RUNTIME_VERSION]) { throw "pinned Computer Use runtime is not published: $env:DFCODE_COMPUTER_RUNTIME_VERSION" }
           }
           bun install --frozen-lockfile

@@ -77,17 +77,46 @@ function chrome(workspace) {
     .map((f) => "chrome-extension/" + f)
   for (const f of ["manifest.json", "worker.js", "ax.js", "signin.js", "page.js"])
     assert(names.includes("chrome-extension/" + f), "Missing Chrome file: " + f)
+  const manifest = json(path.join(folder, "manifest.json"))
+  for (const icons of [manifest.icons, manifest.action?.default_icon]) {
+    if (icons === undefined) continue
+    assert(icons && typeof icons === "object" && Object.keys(icons).length, "Invalid Chrome icon list")
+    for (const [size, file] of Object.entries(icons)) {
+      assert(/^\d+$/.test(size) && file === "icon-" + size + ".png" && names.includes("chrome-extension/" + file),
+        "Missing or invalid Chrome icon for " + size)
+      // A text-only Git rule can strip the carriage return from every PNG in a clean checkout.
+      const png = fs.readFileSync(path.join(folder, file))
+      assert(png.length >= 24 && png.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" &&
+        png.readUInt32BE(16) === Number(size) && png.readUInt32BE(20) === Number(size), "Corrupt Chrome icon: " + file)
+    }
+  }
   names.push("chrome-bridge.mjs", "chrome-native-host.mjs", "chrome-native.mjs", "browser-mcp.mjs")
   for (const name of ["browser-use.mjs", "browser-mcp-registration.mjs", "browser-mcp-adapter.mjs"])
     if (fs.existsSync(path.join(desktop, name))) names.push(name)
   if (fs.existsSync(path.join(desktop, "chrome-setup.mjs"))) names.push("chrome-setup.mjs")
   return {
-    version: json(path.join(folder, "manifest.json")).version,
+    version: manifest.version,
     files: Object.fromEntries(names.map((name) => [name, hash(fs.readFileSync(path.join(desktop, name)))])),
   }
 }
 
+// Feishu is copied as an extra resource. It is outside the ASAR, so checking
+// the extension or native relay cannot establish its presence or identity.
+function verifyBridge(workspace, resources) {
+  const source = path.join(workspace, "packages/desktop/resources/feishu-bridge")
+  if (!fs.existsSync(source)) return
+  const { version, file } = json(path.join(source, "bundle.json"))
+  assert(typeof version === "string" && /^\d+\.\d+\.\d+[a-z0-9.+-]*$/i.test(version) &&
+    file === "dfcode-feishu-setup-" + version + ".zip", "Invalid Feishu bridge manifest")
+  for (const name of ["bundle.json", file]) {
+    const input = path.join(source, name), output = path.join(resources, "feishu-bridge", name)
+    assert(fs.lstatSync(input).isFile() && fs.lstatSync(output).isFile(), "Expected regular Feishu files")
+    assert.equal(hash(fs.readFileSync(output)), hash(fs.readFileSync(input)), "Feishu bridge mismatch: " + name)
+  }
+}
+
 function verifyApp(workspace, resources, cu) {
+  verifyBridge(workspace, resources)
   if (!cu.chrome && !cu.dsh) return
   const req = createRequire(path.join(workspace, "packages/desktop/package.json"))
   const builder = createRequire(req.resolve("electron-builder/package.json"))
@@ -308,4 +337,4 @@ function verifyBuild(expected, actual) {
   }
 }
 
-module.exports = { source, chrome, verifyApp, verifyResources, verifyBuild, nodeVersion, nodeArchives, releases }
+module.exports = { source, chrome, verifyBridge, verifyApp, verifyResources, verifyBuild, nodeVersion, nodeArchives, releases }

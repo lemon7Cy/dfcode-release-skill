@@ -15,6 +15,8 @@ node <skill>/scripts/release.cjs init \
 
 Add `--version 0.2.27` only when that is the actual chosen version, not because it appears in an example. `init` uses read-only GitHub calls and writes `release.config.json` only with `--execute`. It does not build or dispatch. Without a supplied version, inspect the proposed version before continuing. Author the two notes files next; `init` intentionally does not invent release content.
 
+A Studio version such as `0.3.40-beta.1` defaults to channel `beta` and `https://dfcode.cn/ota/beta`. A beta version cannot target `latest`. Check both the channel and the update URL before dispatch. The Engine version does not determine the Studio channel.
+
 Config shape (commit tokens must be replaced with actual 40-character lowercase hashes):
 
 ```json

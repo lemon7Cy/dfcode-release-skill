@@ -29,11 +29,13 @@ function renderedEnvironment(workflow) {
 }
 
 test("renders multiple releases without retaining historical pins or local paths", () => {
-  for (const values of [{}, { version: "1.4.0-rc.2", studioCommit: "c".repeat(40), engineCommit: "d".repeat(40), engineVersion: "4.0.1", channel: "beta" }]) {
+  for (const values of [{}, { version: "1.4.0-rc.2", studioCommit: "c".repeat(40), engineCommit: "d".repeat(40), engineVersion: "4.0.1", channel: "beta", updateBaseUrl: "https://downloads.example.com/ota/beta" }]) {
     const config = fixture(values)
     const text = renderWorkflow(config)
     const env = renderedEnvironment(text)
     assert.equal(env.DFCODE_INSTALLER_VERSION, config.version)
+    assert.equal(env.DFCODE_FULL_OTA_CHANNEL, config.channel)
+    assert.equal(env.DFCODE_FULL_OTA_BASE_URL, config.updateBaseUrl)
     assert.equal(env.DFCODE_STUDIO_COMMIT, config.studioCommit)
     assert.equal(env.DFCODE_ENGINE_COMMIT, config.engineCommit)
     assert.equal(env.DFCODE_ENGINE_VERSION, config.engineVersion)

@@ -9,7 +9,7 @@
   ],
   "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/Microsoft.Bcl.AsyncInterfaces.dll": [
     ".NET",
-    "5ec1d4c6bd9c232a3124015b254a80968305782ae7d26bfe3638e52d1b1a939d"
+    "43137785829bcfd65fac031f1f7db4d7a6cdb872ae0202ed207913f6774a8bca"
   ],
   "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Buffers.dll": [
     ".NET",
@@ -29,7 +29,7 @@
   ],
   "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.IO.Pipelines.dll": [
     ".NET",
-    "fe8a96be0e0516fd83f6f0469284ff1b97f22d6555fd70a120aed4dc347da1d5"
+    "6ee3866c537cf73d68967a9b648465816950522220703b1c8117a966453a374a"
   ],
   "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Memory.dll": [
     ".NET",
@@ -45,11 +45,11 @@
   ],
   "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Text.Encodings.Web.dll": [
     ".NET",
-    "9725f15a977f9592955c0f8fd06ad6903deed081c222c89ef232d5b7c3525c7c"
+    "60c7ccb7c0c39b391d1cfd15053cb0a83f7f5ac15d35df188cfadae5d46cc166"
   ],
   "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Text.Json.dll": [
     ".NET",
-    "3dbe6d82ccd63aad9f5aaa2369999aa4f40bbca8d7b4be9a862ed8ff477ba8e8"
+    "35161a3f03e5112304809de4603ac41182dcbd003a028518ce67d9ce6727c037"
   ],
   "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Threading.Tasks.Extensions.dll": [
     ".NET",

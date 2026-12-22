@@ -13,7 +13,12 @@ const TEMPLATE = path.resolve(__dirname, "../assets/desktop-unsigned.yml")
 function renderWorkflow(rawConfig, options = {}) {
   const config = normalizeConfig(rawConfig)
   const computerRuntimeVersion = options.computerRuntimeVersion ?? ""
-  assert(computerRuntimeVersion === "" || /^\d+\.\d+\.\d+$/.test(computerRuntimeVersion), "Invalid Computer Use runtime version")
+  assert(computerRuntimeVersion === "" || require("./computer-use.cjs").exactVersion(computerRuntimeVersion), "Invalid Computer Use runtime version")
+  const dsh = options.dsh
+  if (dsh) {
+    assert(computerRuntimeVersion && /^[a-f0-9]{40}$/.test(dsh.windowsCu), "DSH requires an exact CU revision")
+    assert(require("./dsh.cjs").releases[dsh.version]?.revision === dsh.commit && dsh.commit, "Unreviewed DSH input")
+  }
   const replacements = {
     RUN_NAME: `DFCode unsigned v${config.version}`,
     VERSION: config.version,
@@ -28,6 +33,7 @@ function renderWorkflow(rawConfig, options = {}) {
     RELEASE_NOTES: `.release-handoff/docs/releases/studio-v${config.version}.md`,
     OTA_NOTES: `.release-handoff/docs/releases/studio-v${config.version}-ota.md`,
     COMPUTER_RUNTIME_VERSION: computerRuntimeVersion,
+    WINDOWS_CU_REVISION: dsh?.windowsCu ?? "",
   }
   for (const [name, value] of Object.entries(replacements)) {
     assert(typeof value === "string" && !value.includes("${{"), `Workflow expression is not allowed in ${name}`)
@@ -63,7 +69,7 @@ function main(args) {
   // The same Computer Use runtime version prepare passes, read from the checkout.
   const config = loadConfig(options["--config"])
   const computerRuntimeVersion = require("./computer-use.cjs").runtimeDependency(config.workspace) ?? ""
-  console.log(writeWorkflow(config, options["--output"], { computerRuntimeVersion }))
+  console.log(writeWorkflow(config, options["--output"], { computerRuntimeVersion, dsh: require("./dsh.cjs").source(config.workspace) }))
 }
 
 if (require.main === module) {

@@ -62,6 +62,7 @@ function validateToolchain(config, input, deps = dependencies(config), command =
   return { node: process.versions.node, bun, electron, electronBuilder: deps.electronBuilder, appBuilderLib: deps.appBuilderLib, sourcePinVerified: true };
 }
 const WINDOWS_EXTRA_RESOURCES = [
+  [{ from: 'resources', to: '.', filter: ['dsh/**/*'] }],
   [{ from: 'node_modules/@lemon7cy/computer-use-runtime/win32-x64/native', to: 'computer-use/native', filter: ['dfcode-computer-use.exe'] }],
   [{ from: '${env.STUDIO_COMPUTER_WIN_X64_RUNTIME}', to: 'computer-use/native', filter: ['dfcode-computer-use.exe', 'manifest.json'] }],
 ];
@@ -69,12 +70,16 @@ const WINDOWS_EXTRA_RESOURCES = [
 const REVIEWED_FUSES = new Set(require('./fuses.cjs').NAMES.map(name => name[0].toLowerCase() + name.slice(1)));
 function createBuilderConfig(config, desktopPackage, payload, output, electron) {
   const build = desktopPackage.build;
-  const allowedBuild = new Set(['beforePack', 'protocols', 'appId', 'productName', 'artifactName', 'files', 'mac', 'win', 'nsis', 'directories', 'electronDist', 'extraResources', 'electronFuses']);
+  const allowedBuild = new Set(['beforePack', 'asarUnpack', 'protocols', 'appId', 'productName', 'artifactName', 'files', 'mac', 'win', 'nsis', 'directories', 'electronDist', 'extraResources', 'electronFuses']);
   const allowedWin = new Set(['extraResources', 'icon', 'target', 'requestedExecutionLevel', 'signExecutable', 'signExts', 'signtoolOptions']);
   for (const key of Object.keys(build)) assert(allowedBuild.has(key), `Review unsupported packaging setting before repackaging: ${key}`);
   for (const key of Object.keys(build.win || {})) assert(allowedWin.has(key), `Review unsupported Windows setting before repackaging: ${key}`);
   // --prepackaged already contains the native modules and CU resources. Do
   // not run the Mac build hook or copy another helper over the signed payload.
+  if (build.asarUnpack !== undefined) {
+    const reviewed = [['chrome-native-host.mjs'], ['dsh-plugin.mjs', 'chrome-native-host.mjs']];
+    assert(reviewed.some(items => isDeepStrictEqual(items, build.asarUnpack)), 'Unreviewed asarUnpack policy');
+  }
   if (build.beforePack !== undefined) assert.equal(build.beforePack, './scripts/build-macos-window-controls.mjs');
   // The Computer Use helper, from the runtime package (current) or from the
   // fetched asset (a commit from before the package). Either way it is already

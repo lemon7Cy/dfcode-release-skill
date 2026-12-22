@@ -56,6 +56,7 @@ function validateInputBinding(config, app, binding) {
   assert(U.within(path.join(config.outputDir, "unsigned-ci"), fs.realpathSync(artifact.path)), "CI artifact escaped unsigned-ci")
   assert.equal(U.hash(artifact.path), artifact.sha256, "CI archive changed after verification")
   assert.deepEqual(U.treeDigest(app), binding.appTree, "Expanded App differs from the CI-bound input")
+  return report.source.computerUse?.darwin
 }
 
 async function preflight(config, app, options = {}) {
@@ -77,9 +78,14 @@ async function preflight(config, app, options = {}) {
   assert.deepEqual(Object.keys(original).filter((key) => key !== "engineVersion").sort(), Object.keys(expected).sort(), "Unexpected Engine manifest fields")
   const computerUse = CU.source(config.workspace, "darwin")
   const resources = path.join(app, "Contents/Resources")
-  CU.verifyPackage(config.workspace, "darwin", resources, computerUse)
+  const receipt = validateInputBinding(config, app, options.binding)
+  if (computerUse?.dsh) {
+    require("./dsh.cjs").verifyBuild(CU.summary(computerUse), receipt)
+    computerUse.assets = receipt.assets
+  }
+  CU.verifyPackage(config.workspace, "darwin", resources, computerUse, undefined, undefined, { expected:receipt?.assets })
   const identifiers = new Map(Object.entries((options.macIdentifiers || CU.macIdentifiers)(config.workspace, computerUse))
-    .map(([name, identifier]) => [fs.realpathSync(path.join(resources, "computer-use", ...name.split("/"))), identifier]))
+    .map(([name, identifier]) => [fs.realpathSync(path.join(resources, computerUse?.dsh ? "dsh" : "computer-use", ...name.split("/"))), identifier]))
   U.verifyAsarIntegrity(app, deps.plist, command)
   const fuses = U.electronFuses(app)
   require("./fuses.cjs").assertDeclaredFuses(deps.electronFuses, fuses)
@@ -87,6 +93,13 @@ async function preflight(config, app, options = {}) {
   for (const file of identifiers.keys()) assert(entries.native.includes(file), `Computer Use binary is not an enclosed Mach-O: ${file}`)
   assert(entries.native.includes(engine), "Engine is not a physical enclosed Mach-O")
   entries.entrypoints.add(engine)
+  if (computerUse?.dsh) {
+    assert.equal(deps.electronVersion,computerUse.dsh.electron,"DSH Electron mismatch")
+    assert.equal(Object.keys(fuses).length,9,"Incomplete Electron 44 fuse wire")
+    const node = fs.realpathSync(path.join(resources,"dsh/node"))
+    assert(entries.native.includes(node),"DSH Node must be an enclosed Mach-O")
+    entries.entrypoints.add(node)
+  }
   command("/usr/bin/codesign", ["--verify", "--deep", "--strict", "--verbose=2", app])
   const inputSignatures = []
   for (const file of [...entries.native, ...entries.frameworks, ...entries.apps]) {
@@ -97,7 +110,6 @@ async function preflight(config, app, options = {}) {
   for (const file of [path.join(app, "Contents/MacOS", info.CFBundleExecutable), path.join(app, "Contents/Frameworks/Electron Framework.framework/Electron Framework"), engine]) {
     assert(command("/usr/bin/lipo", ["-archs", file]).stdout.trim().split(/\s+/).includes("arm64"), `Missing arm64: ${file}`)
   }
-  validateInputBinding(config, app, options.binding)
   return { app, identity, deps, contract, computerUse, identifiers, fuses, lock, engine, directory, manifestFile, original, expected, entries, inputSignatures, normalization: original.binarySha256 !== expected.binarySha256 ? { old: original.binarySha256, actualCiBinarySha256: expected.binarySha256, reason: "CI packaging ad-hoc signature changed Engine bytes after its source manifest was produced; verified archive, complete ad-hoc signatures, source fields and skill tree remain bound" } : null }
 }
 

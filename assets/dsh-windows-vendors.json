@@ -1,0 +1,126 @@
+{
+  "node.exe": [
+    "OpenJS Foundation",
+    "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/Humanizer.dll": [
+    "Humanizer (.NET Foundation)",
+    "545f7dbe75f4c8a99ac308454831f54a584aa7eedb4b9b663a700ea50eec3981"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/Microsoft.Bcl.AsyncInterfaces.dll": [
+    ".NET",
+    "43137785829bcfd65fac031f1f7db4d7a6cdb872ae0202ed207913f6774a8bca"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Buffers.dll": [
+    ".NET",
+    "2d78d770c9cb997199154ae8c018b9f1d1efbc86729f7264dde6dbad2a12cac3"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Collections.Immutable.dll": [
+    ".NET",
+    "3ed2aaec4942b8dae5e1b4c2cf204f3f38033b436d656607ef1571e778453ee0"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.CommandLine.dll": [
+    "Microsoft Corporation",
+    "567da5a7489c3c935b28d2f42170a1dd3b87fb6b251cd6408e91941e4127bcfe"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.ComponentModel.Annotations.dll": [
+    "Microsoft Corporation",
+    "04113c8549185519f3202790ceb23df609644872b9c249a56d2bcf59566102c4"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.IO.Pipelines.dll": [
+    ".NET",
+    "6ee3866c537cf73d68967a9b648465816950522220703b1c8117a966453a374a"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Memory.dll": [
+    ".NET",
+    "d5e8e4866f9cfa66f7765660f84b210198893e55335487afe5ebda342c0e913d"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Numerics.Vectors.dll": [
+    ".NET",
+    "20c2fa81b8c70d651099d762954f285fd4f942e63b2d7217c145dab8d4b2f4c9"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Runtime.CompilerServices.Unsafe.dll": [
+    ".NET",
+    "08cbd7278b66f1e68425a82d4b97181a4130d93e3dd91831407aba7212ccdacf"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Text.Encodings.Web.dll": [
+    ".NET",
+    "60c7ccb7c0c39b391d1cfd15053cb0a83f7f5ac15d35df188cfadae5d46cc166"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Text.Json.dll": [
+    ".NET",
+    "35161a3f03e5112304809de4603ac41182dcbd003a028518ce67d9ce6727c037"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/System.Threading.Tasks.Extensions.dll": [
+    ".NET",
+    "af4e13ef418fd89b432de20cd1dfb7fa10a7179c8dd049c9856316e50c5949ca"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/cs/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "6f9d0520cf8da404cf88a7ebf93adf2bbeff6c727f6a07f2d03b646b5501df6a"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/de/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "fdd1cd573a92820baa9a37fbbe5b69af3c449426fc8a01e7a8808d374f540e48"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/es/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "d68f0101f83f95295ddb5f46c9db4bf22298c42435174aaa880fde754aad4b98"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/fr/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "822adcffa73fa1ad3cf96dd2ffb3cf77cd2117276b10373d7bfc81067c769747"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/it/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "0a4ffedf777779df7230737ac12d269926e512c9b7553d5f88fa3625fb10cb6b"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/ja/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "2de2bc17364a08a5e0bd1779fa4d4f434932b64cde546811a3076522a4e3154f"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/ko/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "93ee9c6677f480e00cfb02851a7abcbe0ccb17be99b784ff2864835fb6508ed7"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/pl/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "b95b4ba367ede838d2dbe28ae17012a4fce5a57e0879f5434fabe30050aa1bd8"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/pt-BR/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "dd37548357b2b243656e1bb8c649143df08d605ed9d3f54b48fad6ac035a8b72"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/ru/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "2f2c709be53fc04b9bc3a877fa9103ec44e448e2a4292624172c579ca60c5c19"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/tr/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "ae0fa2815e727bc3cd92bdb8d2e5f9010a900f06db96007aa7b7123847836d0b"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/zh-Hans/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "2d58e97e1d21cba1e59835ffd48c0c61d7e7920fe04fbf4c439c8e54eb7ef72c"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/win-x64/zh-Hant/System.CommandLine.resources.dll": [
+    "Microsoft Corporation",
+    "0535502be6511e488374c9cffe5402cfef4837ebf304ad300b73f91b0a8c983c"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe": [
+    "Microsoft Corporation",
+    "7f68c840226505004215c0b82d4e502c24b5bc3f4b93c4baaaa19bd679c0def8"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/node-pty/prebuilds/win32-x64/conpty/conpty.dll": [
+    "Microsoft Corporation",
+    "3319b484b80bb53d1f4d0a9eb0ea60fd0f61da69db7280ca43b84215f19245ff"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/node-pty/third_party/conpty/1.25.260303002/win10-x64/OpenConsole.exe": [
+    "Microsoft Corporation",
+    "7f68c840226505004215c0b82d4e502c24b5bc3f4b93c4baaaa19bd679c0def8"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/node-pty/third_party/conpty/1.25.260303002/win10-x64/conpty.dll": [
+    "Microsoft Corporation",
+    "3319b484b80bb53d1f4d0a9eb0ea60fd0f61da69db7280ca43b84215f19245ff"
+  ]
+}

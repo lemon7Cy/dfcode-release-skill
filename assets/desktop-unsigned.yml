@@ -30,6 +30,7 @@ env:
   DFCODE_RELEASE_NOTES: @@RELEASE_NOTES@@
   DFCODE_OTA_NOTES: @@OTA_NOTES@@
   DFCODE_COMPUTER_RUNTIME_VERSION: @@COMPUTER_RUNTIME_VERSION@@
+  DFCODE_WINDOWS_CU_REVISION: @@WINDOWS_CU_REVISION@@
   DFCODE_REQUIRE_CODE_SIGNING: "0"
   DFCODE_WINDOWS_SIGNING_MODE: none
   DFCODE_REQUIRE_FULL_OTA: "1"
@@ -124,7 +125,7 @@ jobs:
         shell: bash
         env:
           # bunfig.toml reads this for the private @lemon7cy scope (Computer Use runtime).
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.CU_PACKAGES_READ_TOKEN || secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
         run: |
           set -euo pipefail
           if [[ -n "$DFCODE_COMPUTER_RUNTIME_VERSION" ]]; then
@@ -133,7 +134,7 @@ jobs:
               --output "$RUNNER_TEMP/cu-runtime.json" --write-out '%{http_code}' --header 'Accept: application/vnd.npm.install-v1+json' \
               "https://npm.pkg.github.com/@lemon7cy%2fcomputer-use-runtime")"
             if [[ "$status" != 200 ]]; then
-              echo "cannot read @lemon7cy/computer-use-runtime (HTTP $status). Either give this build repository read access in the package's Manage Actions access settings (used when DFCODE_ENGINE_READ_TOKEN is unset), or make DFCODE_ENGINE_READ_TOKEN a classic token with read:packages." >&2
+              echo "cannot read @lemon7cy/computer-use-runtime (HTTP $status). Check CU_PACKAGES_READ_TOKEN (classic, read:packages) or the configured package access for this repository." >&2
               exit 1
             fi
             node -e 'const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).versions; if (!v?.[process.argv[2]]) { console.error("pinned Computer Use runtime is not published: " + process.argv[2]); process.exit(1) }' \
@@ -146,6 +147,10 @@ jobs:
         run: bun install --frozen-lockfile
 
       # Only a Studio commit from before the runtime package compiles the SDK.
+      - name: Prepare pinned DSH and Node runtime on macOS
+        if: ${{ env.DFCODE_WINDOWS_CU_REVISION != '' }}
+        run: node .release-handoff/.github/dfcode-release/prepare-dsh.cjs
+
       - name: Prepare pinned Mac CU SDK toolchain (source-lock commits)
         if: ${{ hashFiles('packages/desktop/computer-use/cua-sdk/manifest.json') != '' }}
         shell: bash
@@ -301,13 +306,13 @@ jobs:
       - name: Install Studio dependencies
         env:
           # bunfig.toml reads this for the private @lemon7cy scope (Computer Use runtime).
-          GITHUB_PACKAGES_TOKEN: ${{ secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
+          GITHUB_PACKAGES_TOKEN: ${{ secrets.CU_PACKAGES_READ_TOKEN || secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
         run: |
           $ErrorActionPreference = "Stop"
           if ($env:DFCODE_COMPUTER_RUNTIME_VERSION) {
             try {
               $index = Invoke-RestMethod -Uri "https://npm.pkg.github.com/@lemon7cy%2fcomputer-use-runtime" -Headers @{ Authorization = "Bearer $env:GITHUB_PACKAGES_TOKEN"; Accept = "application/vnd.npm.install-v1+json" }
-            } catch { throw "cannot read @lemon7cy/computer-use-runtime. Either give this build repository read access in the package's Manage Actions access settings (used when DFCODE_ENGINE_READ_TOKEN is unset), or make DFCODE_ENGINE_READ_TOKEN a classic token with read:packages." }
+            } catch { throw "cannot read @lemon7cy/computer-use-runtime. Check CU_PACKAGES_READ_TOKEN (classic, read:packages) or the configured package access for this repository." }
             if (-not $index.versions.PSObject.Properties[$env:DFCODE_COMPUTER_RUNTIME_VERSION]) { throw "pinned Computer Use runtime is not published: $env:DFCODE_COMPUTER_RUNTIME_VERSION" }
           }
           bun install --frozen-lockfile
@@ -316,6 +321,27 @@ jobs:
       - name: Install Engine dependencies
         working-directory: dfcode-engine
         run: bun install --frozen-lockfile
+
+      - name: Checkout pinned Windows CU build inputs
+        if: ${{ env.DFCODE_WINDOWS_CU_REVISION != '' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: lemon7Cy/dfcode-computer-use
+          ref: ${{ env.DFCODE_WINDOWS_CU_REVISION }}
+          path: .release-cu
+          token: ${{ secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}
+          submodules: true
+          persist-credentials: false
+
+      - name: Install the verified Windows CU compiler
+        if: ${{ env.DFCODE_WINDOWS_CU_REVISION != '' }}
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.405'
+
+      - name: Prepare pinned DSH and Node runtime on Windows
+        if: ${{ env.DFCODE_WINDOWS_CU_REVISION != '' }}
+        run: node .release-handoff/.github/dfcode-release/prepare-dsh.cjs
 
       - name: Build pinned Windows Engine
         working-directory: dfcode-engine/packages/dfcode
@@ -334,6 +360,13 @@ jobs:
 
       - name: Build unsigned Windows installer
         run: |
+          if ($env:DFCODE_WINDOWS_CU_REVISION) {
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+            $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vs) { throw "MSVC x64 build tools are required" }
+            & (Join-Path $vs "Common7\Tools\Launch-VsDevShell.ps1") -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+            if (-not (Get-Command cl.exe)) { throw "MSVC initialization failed" }
+          }
           node scripts/set-desktop-version.mjs $env:DFCODE_INSTALLER_VERSION
           if ($LASTEXITCODE -ne 0) { throw "version stamping failed" }
           node scripts/pack-desktop-win.mjs
@@ -435,7 +468,7 @@ jobs:
             computerUse = (Get-Content (Join-Path $env:RUNNER_TEMP "cu-build-info.json") -Raw | ConvertFrom-Json)
             updateBaseUrl = $env:DFCODE_FULL_OTA_BASE_URL; updateChannel = $env:DFCODE_FULL_OTA_CHANNEL; tools = $tools
           }
-          $info | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $handoff "BUILD-INFO.json") -Encoding utf8
+          $info | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $handoff "BUILD-INFO.json") -Encoding utf8
           Copy-Item (Join-Path $handoff "BUILD-INFO.json") "release\installers\BUILD-INFO-win32-x64.json"
           $checksums = @(Get-ChildItem $handoff -File -Recurse -Force | Sort-Object FullName | ForEach-Object {
             $relative = [IO.Path]::GetRelativePath($handoff, $_.FullName).Replace('\', '/')

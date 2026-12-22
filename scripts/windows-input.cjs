@@ -137,8 +137,8 @@ function verifyPeInventory(config, root, files) {
   for (const entry of actual) {
     const expected = mapped.get(entry.file), pe = payload.inspectPe(path.join(root, entry.file));
     assert.equal(entry.sha256, expected.sha256); assert.equal(entry.size, expected.size);
-    const expectedMachine = [installerPath, 'win-unpacked/resources/elevate.exe'].includes(entry.file) ? 0x14c : 0x8664;
-    assert.equal(pe.machine, expectedMachine, `Unexpected PE architecture: ${entry.file}`);
+    if (entry.file === installerPath) assert.equal(pe.machine, 0x14c, 'Unexpected PE architecture: ' + entry.file);
+    else payload.verifyArchitecture(pe, entry.file);
   }
   assert(actual.some(x => x.file === installerPath), 'Unsigned NSIS installer is missing');
   assert.equal(hashFile(path.join(root, 'PE-INVENTORY.json')), hashFile(path.join(root, 'unsigned-installers/PE-INVENTORY.json')), 'Installer PE inventory differs');
@@ -174,8 +174,13 @@ async function verifyAndExtractInput(config, options = {}) {
   // CI packaged: same package version, source commit and helper bytes.
   const expectedCU = CU.source(config.workspace, 'win32');
   if (expectedCU?.shared || expectedCU?.package || receipt.computerUse || buildInfo.computerUse)
-    assert.deepEqual(buildInfo.computerUse ?? null, CU.summary(expectedCU), 'Windows signing checkout CU provenance mismatch');
-  CU.verifyPackage(config.workspace, 'win32', path.join(payloadRoot, 'resources'), expectedCU, verifiedPayload.asar.packageJson);
+    require('./dsh.cjs').verifyBuild(CU.summary(expectedCU), buildInfo.computerUse);
+  if (expectedCU?.dsh) {
+    assert.equal(buildInfo.tools.electron, expectedCU.dsh.electron, 'DSH Electron mismatch');
+    assert.equal(verifiedPayload.fuses.length, 9, 'Incomplete Electron 44 fuse wire');
+  }
+  CU.verifyPackage(config.workspace, 'win32', path.join(payloadRoot, 'resources'), expectedCU, verifiedPayload.asar.packageJson,
+    undefined, { expected: buildInfo.computerUse?.assets });
   assert.equal(hashFile(receipt.artifact.path), receipt.artifact.sha256, 'Input archive changed during extraction');
   return { input: { artifact: receipt.artifact, reportFile: receipt.reportFile, reportSha256: receipt.reportSha256 }, build: receipt.build,
     root, payloadRoot, files, packagingConfig, report: { passed: true, checksums, buildInfo, peInventory, originalOta: { passed: true, releaseHash: originalOta.manifest.releaseHash }, payload: verifiedPayload } };

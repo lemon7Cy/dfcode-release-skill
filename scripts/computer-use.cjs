@@ -3,12 +3,14 @@
 const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const path = require("node:path")
+const Dsh = require("./dsh.cjs")
 const { createHash } = require("node:crypto")
 const { createRequire } = require("node:module")
 const { execFileSync, spawnSync } = require("node:child_process")
 
-// Computer Use reaches a Studio checkout in one of two ways, and the selected
-// commit decides which:
+// Studio's selected source determines the packaging contract:
+//  - DSH: the private package supplies authorization and desktop ownership,
+//    while resources/dsh supplies the separately pinned platform provider.
 //  - runtime package (Studio 12-10 on): host modules and built native helpers
 //    arrive as the private npm package below; nothing native is compiled or
 //    fetched while packaging, and the package's manifest lists every file.
@@ -20,6 +22,13 @@ const WINDOWS_HELPER = "native/dfcode-computer-use.exe"
 
 const json = file => JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
 const sha = data => createHash("sha256").update(data).digest("hex")
+// A prerelease identifier can be alphanumeric or a canonical decimal number.
+// Never accept ranges, tags, paths or arbitrary workflow strings.
+function exactVersion(value) {
+  if (typeof value !== "string" || value.length > 128) return false
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?$/.exec(value)
+  return !!match && !(match[4] ?? "").split(".").some(part => /^0\d+$/.test(part))
+}
 const commit = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value)
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
 
@@ -29,7 +38,7 @@ function runtimeDependency(workspace) {
   if (!fs.existsSync(file)) return null
   const version = json(file).dependencies?.[RUNTIME_PACKAGE]
   if (version === undefined) return null
-  assert(typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version), `${RUNTIME_PACKAGE} must be pinned to an exact version, not ${JSON.stringify(version)}`)
+  assert(exactVersion(version), `${RUNTIME_PACKAGE} must be pinned to an exact version, not ${JSON.stringify(version)}`)
   const lock = fs.readFileSync(path.join(workspace, "bun.lock"), "utf8")
   assert(lock.includes(`"${RUNTIME_PACKAGE}@${version}"`), `bun.lock does not pin ${RUNTIME_PACKAGE}@${version}`)
   return version
@@ -113,7 +122,14 @@ function source(workspace, platform) {
   if (version === null) return legacySource(workspace, platform)
   for (const stale of ["scripts/computer-use-lock.json", "scripts/sync-computer-use.mjs", "scripts/computer-use-win-runtime-lock.json"])
     assert(!fs.existsSync(path.join(workspace, stale)), `Checkout mixes the Computer Use runtime package with the earlier source lock: ${stale}`)
-  return runtimeSource(workspace, platform)
+  const cu = runtimeSource(workspace, platform)
+  const chrome = Dsh.chrome(workspace), dsh = Dsh.source(workspace)
+  if (chrome) cu.chrome = chrome
+  if (dsh) {
+    assert(chrome, "DSH builds require the Studio Chrome extension")
+    cu.dsh = { ...dsh, target: PLATFORM_DIRECTORY[platform] }
+  }
+  return cu
 }
 
 function packagedMetadata(workspace, resources, pkg) {
@@ -221,8 +237,19 @@ function verifyLegacyPackage(workspace, platform, resources, cu, pkg) {
   }
 }
 
-function verifyPackage(workspace, platform, resources, cu, pkg, root) {
+function verifyPackage(workspace, platform, resources, cu, pkg, root, proof) {
   if (!cu) return null
+  Dsh.verifyApp(workspace, resources, cu)
+  if (cu.dsh) {
+    const p = packagedMetadata(workspace, resources, pkg)
+    assert.equal(p.computerUseRuntimeVersion, cu.dsh.version, "Packaged DSH runtime version mismatch")
+    assert.equal(p.computerUseRevision, cu.dsh.commit, "Packaged DSH source mismatch")
+    assert.equal(p.dependencies?.[RUNTIME_PACKAGE], cu.version, "Packaged authorization module mismatch")
+    const assets = Dsh.verifyResources(path.join(resources,"dsh"), platform, cu.dsh, {
+      ...proof, isMachO, sameMachO:sameMachOExceptSignature, display:displaySignature,
+    })
+    return { assets }
+  }
   if (cu.package) return verifyRuntimePackage(platform, resources, cu, packagedMetadata(workspace, resources, pkg), root ?? runtimeRoot(workspace))
   verifyLegacyPackage(workspace, platform, resources, cu, cu.shared ? packagedMetadata(workspace, resources, pkg) : pkg)
   return null
@@ -242,6 +269,7 @@ function displaySignature(file) {
 
 function macIdentifiers(workspace, cu, display = displaySignature) {
   if (!cu?.package) return {}
+  if (cu.dsh) return cu.assets.identifiers
   const root = path.join(runtimeRoot(workspace), PLATFORM_DIRECTORY.darwin)
   const result = {}
   for (const name of Object.keys(cu.files)) {
@@ -270,7 +298,9 @@ function summary(cu) {
 if (require.main === module) {
   const [platform, resources, receipt] = process.argv.slice(2)
   const cu = source(process.cwd(), platform)
-  verifyPackage(process.cwd(), platform, resources, cu)
+  const proof = verifyPackage(process.cwd(), platform, resources, cu, undefined, undefined,
+    { stage: path.join(process.cwd(), "packages/desktop/resources/dsh") })
+  if (cu?.dsh) cu.assets = proof.assets
   fs.writeFileSync(receipt, JSON.stringify(summary(cu)) + "\n", { flag: "wx" })
 }
-module.exports = { RUNTIME_PACKAGE, runtimeDependency, source, summary, verifyPackage, macIdentifiers }
+module.exports = { exactVersion, RUNTIME_PACKAGE, runtimeDependency, source, summary, verifyPackage, macIdentifiers }

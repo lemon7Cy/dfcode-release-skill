@@ -55,14 +55,17 @@ function normalizeConfig(raw, base = process.cwd()) {
   assert(SHA.test(raw.studioCommit), "studioCommit must be a full lowercase 40-character commit")
   assert(SHA.test(raw.engineCommit), "engineCommit must be a full lowercase 40-character commit")
   assert(VERSION.test(raw.engineVersion), "engineVersion must be resolved from the selected Engine source")
+  const beta = /^\d+\.\d+\.\d+-beta(?:\.|$)/i.test(raw.version)
+  const channel = raw.channel ?? (beta ? "beta" : "latest")
+  assert(!beta || channel !== "latest", "A Studio beta cannot target the stable channel")
   const result = {
     schemaVersion: 1,
     attempt: 1,
     studioRepository: "wbz0429/dfcode-studio",
     engineRepository: "wbz0429/xingyuanshusuan-dfcode",
     buildRepository: "lemon7Cy/dfcode-studio",
-    channel: "latest",
-    updateBaseUrl: "https://www.xingyuanshusuan.com/ota/latest",
+    channel,
+    updateBaseUrl: channel === "beta" ? "https://dfcode.cn/ota/beta" : "https://www.xingyuanshusuan.com/ota/latest",
     ...raw,
     mac: { teamId: "XN5ZRPT7L5", notaryProfile: "DFCodeNotary", identity: "", ...raw.mac },
   }
@@ -73,6 +76,9 @@ function normalizeConfig(raw, base = process.cwd()) {
   assert(result.buildRepository.toLowerCase() !== result.studioRepository.toLowerCase(), "Build in the personal staging repository, not the source repository")
   assert(/^[a-z0-9][a-z0-9._-]*$/.test(result.channel) && !result.channel.startsWith("pack."), "Invalid channel")
   const url = new URL(result.updateBaseUrl)
+  const feed = /\/ota\/(beta|latest)\/?$/.exec(url.pathname)?.[1]
+  if (feed && (result.channel === "beta" || result.channel === "latest"))
+    assert.equal(feed, result.channel, "OTA feed and channel disagree: expected " + result.channel)
   assert(url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash, "updateBaseUrl must be a credential-free HTTPS URL")
   assert(!/[\r\n\0]/.test(result.updateBaseUrl), "Invalid URL characters")
   for (const key of ["workspace", "outputDir", "releaseNotesFile", "otaNotesFile"]) {

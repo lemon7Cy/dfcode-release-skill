@@ -10,6 +10,7 @@ const { run, gh, hashFile, writeJson } = require("./io.cjs")
 const { inspectFlatZip, verifyFullOtaEntries } = require("./archive.cjs")
 
 const CU = require("./computer-use.cjs")
+const Dsh = require("./dsh.cjs")
 
 function parse(argv) {
   const command = argv[0]
@@ -49,12 +50,14 @@ function initialize(options) {
   const studioCommit = options.values["--studio-commit"], engineCommit = options.values["--engine-commit"]
   assert(SHA.test(studioCommit) && SHA.test(engineCommit), "init requires two full lowercase commits")
   const directory = path.resolve(options.values["--directory"] || `dfcode-release-${studioCommit.slice(0, 8)}-${engineCommit.slice(0, 8)}`)
-  const studio = sourceJson("wbz0429/dfcode-studio", "packages/desktop/package.json", studioCommit)
-  const engine = sourceJson("wbz0429/xingyuanshusuan-dfcode", "packages/dfcode/package.json", engineCommit)
-  const releases = gh(["release", "list", "--repo", "wbz0429/dfcode-studio", "--limit", "100", "--json", "tagName,isDraft,isPrerelease"])
+  const studioRepository = "Xingyuan-Shusuan/Sayreason-studio"
+  const engineRepository = "Xingyuan-Shusuan/xingyuanshusuan-dfcode"
+  const studio = sourceJson(studioRepository, "packages/desktop/package.json", studioCommit)
+  const engine = sourceJson(engineRepository, "packages/dfcode/package.json", engineCommit)
+  const releases = gh(["release", "list", "--repo", studioRepository, "--limit", "100", "--json", "tagName,isDraft,isPrerelease"])
   const version = options.values["--version"] || chooseVersion(studio.version, releases)
   assert(VERSION.test(version))
-  const config = normalizeConfig({ version, studioCommit, engineCommit, engineVersion: engine.version, workspace: path.join(directory, "studio-workspace"), outputDir: path.join(directory, "output"), releaseNotesFile: path.join(directory, "release-notes.md"), otaNotesFile: path.join(directory, "ota-notes.md") }, directory)
+  const config = normalizeConfig({ version, studioRepository, engineRepository, studioCommit, engineCommit, engineVersion: engine.version, workspace: path.join(directory, "studio-workspace"), outputDir: path.join(directory, "output"), releaseNotesFile: path.join(directory, "release-notes.md"), otaNotesFile: path.join(directory, "ota-notes.md") }, directory)
   console.log(JSON.stringify({ config, configFile: path.join(directory, "release.config.json"), versionInferred: !options.values["--version"], next: "Author release-notes.md and ota-notes.md from the actual previous release manifest before prepare" }, null, 2))
   if (!options.flags.has("--execute")) return
   fs.mkdirSync(directory, { recursive: true })
@@ -157,15 +160,15 @@ function prepare(config) {
   const { renderWorkflow } = require("./render-workflow.cjs")
   const workflowPath = path.join(ciWorkspace, ".github", "workflows", names.workflowFile)
   fs.mkdirSync(path.dirname(workflowPath), { recursive: true })
-  fs.writeFileSync(workflowPath, renderWorkflow(config, { computerRuntimeVersion }))
-  const cuHelper = ".github/dfcode-release/computer-use.cjs"
-  fs.mkdirSync(path.dirname(path.join(ciWorkspace, cuHelper)), { recursive: true })
-  fs.copyFileSync(path.join(__dirname, "computer-use.cjs"), path.join(ciWorkspace, cuHelper))
+  fs.writeFileSync(workflowPath, renderWorkflow(config, { computerRuntimeVersion, dsh: computerUse.win32?.dsh }))
+  fs.mkdirSync(path.join(ciWorkspace, ".github/dfcode-release"), { recursive: true })
+  const helpers = ["computer-use.cjs", "dsh.cjs", "prepare-dsh.cjs"].map(name => ".github/dfcode-release/" + name)
+  for (const file of helpers) fs.copyFileSync(path.join(__dirname, path.basename(file)), path.join(ciWorkspace, file))
   const fullNotes = `docs/releases/studio-v${config.version}.md`, otaNotes = `docs/releases/studio-v${config.version}-ota.md`
   fs.mkdirSync(path.join(ciWorkspace, "docs", "releases"), { recursive: true })
   fs.copyFileSync(config.releaseNotesFile, path.join(ciWorkspace, fullNotes))
   fs.copyFileSync(config.otaNotesFile, path.join(ciWorkspace, otaNotes))
-  run("git", ["add", `.github/workflows/${names.workflowFile}`, fullNotes, otaNotes, cuHelper], { cwd: ciWorkspace })
+  run("git", ["add", `.github/workflows/${names.workflowFile}`, fullNotes, otaNotes, ...helpers], { cwd: ciWorkspace })
   run("git", ["diff", "--cached", "--check"], { cwd: ciWorkspace })
   run("git", ["commit", "-m", `ci: unsigned Studio ${config.version} handoff from pinned sources`], { cwd: ciWorkspace })
   const workflowCommit = run("git", ["rev-parse", "HEAD"], { cwd: ciWorkspace })
@@ -237,6 +240,7 @@ async function collect(config) {
   const directory = path.join(config.outputDir, "unsigned-ci")
   fs.mkdirSync(directory, { recursive: true })
   const artifacts = []
+  const computerUse = {}
   for (const asset of release.assets) {
     assert(path.basename(asset.name) === asset.name && /^[A-Za-z0-9_.-]+$/.test(asset.name), "Unexpected asset filename")
     assert(/^sha256:[a-f0-9]{64}$/.test(asset.digest || ""), "GitHub asset digest missing; do not skip provenance verification")
@@ -250,7 +254,10 @@ async function collect(config) {
     const buildInfoFile = path.join(directory, `BUILD-INFO-${platform}-${arch}.json`)
     const info = JSON.parse(fs.readFileSync(buildInfoFile, "utf8"))
     for (const key of ["version", "studioCommit", "engineCommit", "engineVersion"]) assert.equal(info[key], config[key], `BUILD-INFO ${key} mismatch`)
-    if (state.computerUse) assert.deepEqual(info.computerUse ?? null, state.computerUse[platform], "BUILD-INFO Computer Use mismatch for " + platform)
+    if (state.computerUse) {
+      Dsh.verifyBuild(state.computerUse[platform], info.computerUse)
+      computerUse[platform] = info.computerUse ?? null
+    }
     assert.equal(info.platform, platform); assert.equal(info.arch, arch)
     assert.equal(String(info.runId), String(state.runId))
     assert.equal(info.workflowCommit, state.workflowCommit)
@@ -264,7 +271,7 @@ async function collect(config) {
   const handoff = artifacts.find((entry) => entry.name === `DFCode-${config.version}-win32-x64-signing-input-unsigned.zip`)
   assert(handoff, "Complete Windows signing input is required, not just the installer")
   Object.assign(handoff, { kind: "signing-input", target: { platform: "win32", arch: "x64" } })
-  const report = { schemaVersion: 1, status: "verified", version: config.version, source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, engineVersion: config.engineVersion, ...(state.computerUse && { computerUse: state.computerUse }) }, build: { repository: config.buildRepository, runId: state.runId, workflowCommit: state.workflowCommit, releaseTag: state.names.draftTag }, artifacts, verifiedAt: new Date().toISOString() }
+  const report = { schemaVersion: 1, status: "verified", version: config.version, source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, engineVersion: config.engineVersion, ...(state.computerUse && { computerUse }) }, build: { repository: config.buildRepository, runId: state.runId, workflowCommit: state.workflowCommit, releaseTag: state.names.draftTag }, artifacts, verifiedAt: new Date().toISOString() }
   writeJson(path.join(config.outputDir, "reports", "verify-ci.json"), report)
   const delivery = path.join(config.outputDir, "delivery")
   fs.mkdirSync(delivery, { recursive: true })

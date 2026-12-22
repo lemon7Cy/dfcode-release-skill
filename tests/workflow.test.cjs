@@ -29,11 +29,13 @@ function renderedEnvironment(workflow) {
 }
 
 test("renders multiple releases without retaining historical pins or local paths", () => {
-  for (const values of [{}, { version: "1.4.0-rc.2", studioCommit: "c".repeat(40), engineCommit: "d".repeat(40), engineVersion: "4.0.1", channel: "beta" }]) {
+  for (const values of [{}, { version: "1.4.0-rc.2", studioCommit: "c".repeat(40), engineCommit: "d".repeat(40), engineVersion: "4.0.1", channel: "beta", updateBaseUrl: "https://downloads.example.com/ota/beta" }]) {
     const config = fixture(values)
     const text = renderWorkflow(config)
     const env = renderedEnvironment(text)
     assert.equal(env.DFCODE_INSTALLER_VERSION, config.version)
+    assert.equal(env.DFCODE_FULL_OTA_CHANNEL, config.channel)
+    assert.equal(env.DFCODE_FULL_OTA_BASE_URL, config.updateBaseUrl)
     assert.equal(env.DFCODE_STUDIO_COMMIT, config.studioCommit)
     assert.equal(env.DFCODE_ENGINE_COMMIT, config.engineCommit)
     assert.equal(env.DFCODE_ENGINE_VERSION, config.engineVersion)
@@ -67,7 +69,11 @@ test("has only draft input, no artifact storage or signing credentials, and pres
   assert.deepEqual([...dispatch.matchAll(/^      ([a-z_]+):$/gm)].map((match) => match[1]), ["draft_release_tag"])
   assert.match(dispatch, /required: true/)
   assert.doesNotMatch(text, /actions\/(?:upload|download)-artifact|actions\/cache|notarytool|signtool|KEYLOCKER|WINDOWS_PFX|MACOS_CSC|APPLE_API|DFCODE_ADMIN/)
-  assert.deepEqual([...new Set([...text.matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]))], ["DFCODE_ENGINE_READ_TOKEN"])
+  assert.deepEqual([...new Set([...text.matchAll(/secrets\.([A-Z_]+)/g)].map((match) => match[1]))], ["DFCODE_ENGINE_READ_TOKEN", "CU_PACKAGES_READ_TOKEN"])
+  const packageReads = text.split("\n").filter(line => line.includes("secrets.CU_PACKAGES_READ_TOKEN"))
+  assert.equal(packageReads.length, 2)
+  for (const line of packageReads) assert.equal(line.trim(),
+    "GITHUB_PACKAGES_TOKEN: ${{ secrets.CU_PACKAGES_READ_TOKEN || secrets.DFCODE_ENGINE_READ_TOKEN || github.token }}")
   assert.match(text, /DFCODE_REQUIRE_CODE_SIGNING: "0"/)
   assert.match(text, /DFCODE_WINDOWS_SIGNING_MODE: none/)
   assert.equal((text.match(/gh release upload/g) || []).length, 2)

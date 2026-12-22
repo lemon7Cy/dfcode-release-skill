@@ -45,3 +45,15 @@ test("Windows config rejects credentials, malformed identities and unsafe timest
     { timestampUrl: "https://example.com/?token=secret" }, { preserveMicrosoftSignatures: "false" },
   ]) assert.throws(() => normalizeConfig({ ...sample(), windows }))
 })
+
+test("Studio beta versions default to the beta feed and reject a stable target", () => {
+  const beta = { ...sample(), version: "0.3.40-beta.1" }
+  const config = normalizeConfig(beta)
+  assert.equal(config.channel, "beta")
+  assert.equal(config.updateBaseUrl, "https://dfcode.cn/ota/beta")
+  assert.throws(() => normalizeConfig({ ...beta, channel: "latest" }), /beta/i)
+  assert.throws(() => normalizeConfig({ ...beta, updateBaseUrl: "https://dfcode.cn/ota/latest/" }), /beta/i)
+  assert.throws(() => normalizeConfig({ ...sample(), channel: "latest", updateBaseUrl: "https://dfcode.cn/ota/beta" }), /channel/i)
+  assert.equal(normalizeConfig({ ...beta, updateBaseUrl: "https://test.example.org/ota/beta" }).updateBaseUrl, "https://test.example.org/ota/beta")
+  assert.equal(normalizeConfig({ ...sample(), engineVersion: "3.3.34-beta.16" }).channel, "latest")
+})

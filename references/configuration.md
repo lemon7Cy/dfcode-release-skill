@@ -15,6 +15,8 @@ node <skill>/scripts/release.cjs init \
 
 Add `--version 0.2.27` only when that is the actual chosen version, not because it appears in an example. `init` uses read-only GitHub calls and writes `release.config.json` only with `--execute`. It does not build or dispatch. Without a supplied version, inspect the proposed version before continuing. Author the two notes files next; `init` intentionally does not invent release content.
 
+A Studio version such as `0.3.40-beta.1` defaults to channel `beta` and `https://dfcode.cn/ota/beta`. A beta version cannot target `latest`. Check both the channel and the update URL before dispatch. The Engine version does not determine the Studio channel.
+
 Config shape (commit tokens must be replaced with actual 40-character lowercase hashes):
 
 ```json
@@ -22,9 +24,9 @@ Config shape (commit tokens must be replaced with actual 40-character lowercase 
   "schemaVersion": 1,
   "attempt": 1,
   "version": "0.2.27",
-  "studioRepository": "wbz0429/dfcode-studio",
+  "studioRepository": "Xingyuan-Shusuan/Sayreason-studio",
   "studioCommit": "FULL_STUDIO_SHA",
-  "engineRepository": "wbz0429/xingyuanshusuan-dfcode",
+  "engineRepository": "Xingyuan-Shusuan/xingyuanshusuan-dfcode",
   "engineCommit": "FULL_ENGINE_SHA",
   "engineVersion": "RESOLVED_ENGINE_VERSION",
   "buildRepository": "lemon7Cy/dfcode-studio",
@@ -85,9 +87,22 @@ For Mac-to-Windows transfer, copy the collected `unsigned-ci` inputs and `report
 
 The selected Studio commit decides how Computer Use (CU) reaches the build. The release operator still supplies only the Studio and Engine commits; changing CU belongs in Studio before a release commit is chosen.
 
+### DSH and Electron 44
+
+Use the Studio commit that carries the corrected `resources` → `.` mapping filtered to `dsh/**/*`. A matcher rooted at `resources/dsh` omits the CLI dependency tree. The private host package continues to provide policy and ownership. Its exact version can include a prerelease suffix such as `0.3.5-integration.3`. The manifest and frozen Bun lock must match.
+
+- **Inputs.** The Studio runtime module pins DSH, its source revision and the Windows CU commit. For this route, `DFCODE_ENGINE_READ_TOKEN` also needs repository read access to `lemon7Cy/dfcode-computer-use`. The Windows job checks out that commit and its pinned public upstream submodule. Confirm permissions separately. Secret names alone cannot establish access.
+- **Runners.** Both jobs fetch Node 24.24.0 and the DSH 0.3.0-rc.4 CLI into a fresh runner directory. The bootstrap validates the archive digests, disables npm install scripts and leaves the build toolchain's Node unchanged. Windows uses SDK 10.0.405 and an x64 VS shell. No signing credentials belong on CI.
+- **Provenance.** Check BUILD-INFO on both platforms. Host package, DSH helper, platform, authorization code, Chrome files and packaged resource tree are bound to the handoff. Stage mismatches, missing CI evidence and unsupported source revisions stop the build. Electron fuse layout v1 permits exactly eight or nine entries. DSH builds use the nine-entry Electron 44 layout.
+- **Mac helper.** Studio compiles the pinned Swift sources into `DFCode Computer Use.app`. Use `packages/desktop/computer-identity.json` for the main and capture executable paths, icon and signing identifiers. The resource check rejects an additional embedded app, a mismatched icon or missing license notices. Upstream package names and licenses stay intact. Temporary development signatures only verify the local build. A change of signing identity can require renewed Accessibility and Screen Recording grants. Check the actual permission owner after install and leave macOS privacy records untouched.
+- **Signing.** Use the same skill revision and selected Studio source on both machines. Preserve the Mac application helper and capture helper identifiers. A Windows PE with an I386 header is accepted under the provider only for managed IL-only AnyCPU libraries. Existing vendor signatures require the reviewed relative path, SHA-256, publisher, timestamp and valid Authenticode trust. Changes to upstream inputs require review of `assets/dsh-windows-vendors.json` before signing. Never generate that file from an unverified signing input.
+- **Upgrade.** After a separately authorized installation or OTA test, re-load the exported Chrome extension in a test profile. Validate user consent, focus, cancellation, extension reconnect and one known field write. A resource check alone cannot verify these behaviors.
+
+### Earlier packaging contracts
+
 **Runtime package (Studio from 2026-12-10).** `packages/desktop/package.json` pins `@lemon7cy/computer-use-runtime` to an exact version that `bun.lock` also holds. The package is private on GitHub Packages and carries the host modules, the Developer-ID-signed macOS helper, PiP addon and patched Cua SDK, the Windows helper, and a `manifest.json` listing every file's size and SHA-256. Nothing native is compiled or fetched while packaging.
 
-- **Access.** Studio's `bunfig.toml` reads `GITHUB_PACKAGES_TOKEN` for the `@lemon7cy` scope. Locally, export it before `prepare`: a classic token with `read:packages` only (GitHub Packages' npm registry does not accept fine-grained tokens). The skill does not fall back to `gh auth token`, because the token reaches every dependency's install scripts and the CLI token carries far broader scopes. It is never written to a file or a log. In CI the two build jobs get `packages: read` and use `DFCODE_ENGINE_READ_TOKEN` when set, otherwise the job token; `prepare` stays secret-free and the top-level permission stays `contents: read`. Each build job asks the registry for the pinned version before installing and stops with an explanation when it cannot read it. The two working fixes are: give the build repository read access in the package's **Manage Actions access** settings (used when the secret is unset), or make `DFCODE_ENGINE_READ_TOKEN` a classic token that also has `read:packages`. Do not add another secret silently.
+- **Access.** Studio's `bunfig.toml` reads `GITHUB_PACKAGES_TOKEN` for the `@lemon7cy` scope. Locally, export it before `prepare`: a classic token with `read:packages` only (GitHub Packages' npm registry does not accept fine-grained tokens). The skill does not fall back to `gh auth token`, because the token reaches every dependency's install scripts and the CLI token carries far broader scopes. It is never written to a file or a log. For the frozen Bun install, both CI jobs prefer the dedicated `CU_PACKAGES_READ_TOKEN` (classic, read:packages). If absent, the previous fallback order is retained, first `DFCODE_ENGINE_READ_TOKEN`, then the job token. The job token requires package access for this repository. Other checkout steps do not receive the dedicated package secret. No token is printed or copied to the release metadata. The Chrome icon files referenced by the manifest, and the bundled Feishu ZIP and metadata when present, are checked against the selected Studio input during package verification.
 - **Provenance.** `prepare` records, per platform, the package version, the CU source repository and commit, the Windows helper's `builtFrom` commit, and a digest of the platform's file list. BUILD-INFO, the collection receipt and the signing reports carry the same record.
 - **macOS check.** The packaged `Resources/computer-use` must hold exactly the manifest's `darwin-arm64` files. Whether a file is a binary is decided from the installed package, never from the packaged file. A binary may differ only by its signature: the bytes between its load commands and its code-signature offset (per slice for a universal binary) must equal the installed package's. Every other file keeps the manifest's bytes.
 - **Windows check.** `computer-use/native/dfcode-computer-use.exe` in the unsigned input must be the package's bytes. After signing, the payload comparison holds it, like every PE, to an Authenticode-only change.

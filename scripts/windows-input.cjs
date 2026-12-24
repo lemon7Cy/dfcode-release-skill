@@ -147,7 +147,7 @@ function verifyPeInventory(config, root, files) {
 async function verifyAndExtractInput(config, options = {}) {
   const receipt = verifyReceipt(config), req = options.requireFromStudio || requireFromStudio(config.workspace);
   const root = options.destination; assert(root && path.isAbsolute(root), 'An absolute new extraction destination is required');
-  await extractZip(receipt.artifact.path, root, req('yauzl'), options.limits);
+  await extractZip(receipt.artifact.path, root, (options.requireFromStudio || require)('yauzl'), options.limits);
   const files = payload.inventoryTree(root), checksums = verifyChecksums(root, files);
   const buildInfo = verifyBuildInfo(config, root, receipt);
   const packagingRoot = path.join(root, 'packaging-config'), packageFile = path.join(packagingRoot, 'desktop-package.json');

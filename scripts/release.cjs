@@ -46,6 +46,20 @@ function chooseVersion(sourceVersion, releases) {
   return parts.join(".")
 }
 
+// The workflow checkout only contains .github/dfcode-release and notes.
+function stageHelpers(ciWorkspace) {
+  return [
+    "scripts/computer-use.cjs", "scripts/dsh.cjs", "scripts/prepare-dsh.cjs", "scripts/windows-animator.cjs",
+    "assets/animator-net48.json", "assets/dsh-windows-vendors.json",
+  ].map(file => {
+    const name = ".github/dfcode-release/" + file
+    const target = path.join(ciWorkspace, name)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.copyFileSync(path.join(__dirname, "..", file), target, fs.constants.COPYFILE_EXCL)
+    return name
+  })
+}
+
 function initialize(options) {
   const studioCommit = options.values["--studio-commit"], engineCommit = options.values["--engine-commit"]
   assert(SHA.test(studioCommit) && SHA.test(engineCommit), "init requires two full lowercase commits")
@@ -161,9 +175,7 @@ function prepare(config) {
   const workflowPath = path.join(ciWorkspace, ".github", "workflows", names.workflowFile)
   fs.mkdirSync(path.dirname(workflowPath), { recursive: true })
   fs.writeFileSync(workflowPath, renderWorkflow(config, { computerRuntimeVersion, dsh: computerUse.win32?.dsh }))
-  fs.mkdirSync(path.join(ciWorkspace, ".github/dfcode-release"), { recursive: true })
-  const helpers = ["computer-use.cjs", "dsh.cjs", "prepare-dsh.cjs"].map(name => ".github/dfcode-release/" + name)
-  for (const file of helpers) fs.copyFileSync(path.join(__dirname, path.basename(file)), path.join(ciWorkspace, file))
+  const helpers = stageHelpers(ciWorkspace)
   const fullNotes = `docs/releases/studio-v${config.version}.md`, otaNotes = `docs/releases/studio-v${config.version}-ota.md`
   fs.mkdirSync(path.join(ciWorkspace, "docs", "releases"), { recursive: true })
   fs.copyFileSync(config.releaseNotesFile, path.join(ciWorkspace, fullNotes))
@@ -514,5 +526,5 @@ async function main(argv = process.argv.slice(2)) {
   if (options.command === "publish") return publish(config, options)
 }
 
-module.exports = { parse, chooseVersion, routeHost, nativeSigningArguments, macPublicationInputs, windowsPublicationInputs, assertExistingRelease, installFrozenDependencies, main }
+module.exports = { stageHelpers, parse, chooseVersion, routeHost, nativeSigningArguments, macPublicationInputs, windowsPublicationInputs, assertExistingRelease, installFrozenDependencies, main }
 if (require.main === module) main().catch((error) => { console.error(error.message); process.exitCode = 1 })

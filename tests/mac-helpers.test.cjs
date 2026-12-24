@@ -174,3 +174,25 @@ test("ASAR integrity and declared fuses are read from the App, and a change is r
   assert.throws(() => Fuses.assertDeclaredFuses({ runAsNode: false }, fuses), /runAsNode is not off/)
   assert.throws(() => Fuses.assertDeclaredFuses({ madeUp: true }, fuses), /Unknown Electron fuse/)
 })
+
+test("DFCode 0.3.40 Engine identity survives certificate renewal but not a Team or identifier change", () => {
+  const good = { teamId: "XN5ZRPT7L5", identifier: "dfcode" }
+  U.checkEngineTeam(good.teamId)
+  U.verifyEngineIdentity(good)
+  assert.throws(() => U.checkEngineTeam("OTHERTEAM1"), /Team ID/)
+  assert.throws(() => U.verifyEngineIdentity({ ...good, identifier: "dfcode-local" }), /identifier/)
+  assert.throws(() => U.verifyEngineIdentity({ ...good, teamId: "OTHERTEAM1" }), /Team ID/)
+  const probe = text => U.signature("fixture/dfcode", good.teamId, () => ({ stdout: text, stderr: "" }))
+  const identity = "TeamIdentifier=XN5ZRPT7L5\nIdentifier=dfcode\nAuthority=Developer ID Application: Example (XN5ZRPT7L5)"
+  assert.throws(() => probe(identity), /timestamp/)
+  assert.throws(() => probe(identity + "\nTimestamp=Today\nSignature=adhoc"), /Developer ID/)
+  U.verifyEngineIdentity(probe(identity + "\nTimestamp=Today"))
+})
+
+test("the tool reads ZIP metadata without an Electron extract-zip installation", async t => {
+  const root = directory(t), file = path.join(root, "blank.zip")
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50)
+  fs.writeFileSync(file, end)
+  assert.deepEqual(await U.inspectZip(root, file), [])
+})

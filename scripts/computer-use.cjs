@@ -248,6 +248,7 @@ function verifyPackage(workspace, platform, resources, cu, pkg, root, proof) {
     const assets = Dsh.verifyResources(path.join(resources,"dsh"), platform, cu.dsh, {
       ...proof, isMachO, sameMachO:sameMachOExceptSignature, display:displaySignature,
     })
+    if (platform === "win32") require("./windows-animator.cjs").verifyDirectory(path.join(resources, "dsh"))
     return { assets }
   }
   if (cu.package) return verifyRuntimePackage(platform, resources, cu, packagedMetadata(workspace, resources, pkg), root ?? runtimeRoot(workspace))

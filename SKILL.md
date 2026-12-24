@@ -9,6 +9,8 @@ Input: two exact Studio/Engine commits, optionally a release version. Output: ma
 
 ## Start
 
+For release tool 1.3.2, run `npm ci --ignore-scripts` in the tool checkout on each release host. The locked ZIP reader works independently of the Electron version in Studio. Use the same tool commit for CI preparation, collection and signing.
+
 1. Read [configuration and commands](references/configuration.md). Resolve each supplied ref to a full commit in its intended repository. Do not substitute moving `main`, `feature/dev`, or a newer Engine tag after resolving. The selected Studio commit also fixes Computer Use: current commits pin the private `@lemon7cy/computer-use-runtime` package (export `GITHUB_PACKAGES_TOKEN`, a classic token with `read:packages` only, before `prepare`), earlier ones a source lock. The two user-supplied commits still identify the release. See [Computer Use packaging](references/configuration.md#computer-use-packaging).
 2. The user's ordinary release request authorizes the build/sign/handoff stages they requested; announce the concrete version, pins, repository and platform route before execution. A question, audit or skill-development request does not authorize a paid CI build or signing run. The scripts require `--execute` for mutations.
 3. With only two commits, `release.cjs init` reads the Engine version and proposes the Studio source version if newer than the latest stable release, otherwise the next stable patch. Honor an explicit user version. If no stable baseline exists, a prerelease is intended, or the chosen version already has another build, align the version instead of overwriting it.
@@ -16,7 +18,7 @@ Input: two exact Studio/Engine commits, optionally a release version. Output: ma
 
 ### DSH and Chrome release inputs
 
-For Studio commits with DSH, use this skill version on both signing hosts. Read [the DSH checklist](references/configuration.md#dsh-and-electron-44). Check the exact CU gitlink and the private CU repository permission before dispatch. Verify the Chrome extension and unpacked native relay in the ASAR. The earlier DSH staging layout can silently drop node_modules. Choose a corrected Studio source if validation rejects it. Do not change runtime source in a release checkout.
+For Studio commits with DSH, use this skill version on both signing hosts. Read [the DSH checklist](references/configuration.md#dsh-and-electron-44). For Windows, confirm that the reviewed net48 animator patch and lock match the CU source and that both signing hosts have the same vendor review. Check the exact CU gitlink and the private CU repository permission before dispatch. Verify the Chrome extension and unpacked native relay in the ASAR. The earlier DSH staging layout can silently drop node_modules. Choose a corrected Studio source if validation rejects it. Do not change runtime source in a release checkout.
 
 ## Execute in Order
 

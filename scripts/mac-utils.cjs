@@ -130,6 +130,18 @@ function signature(file, teamId, command = run) {
   return { identifier: /^Identifier=(.+)$/m.exec(text)?.[1]?.trim(), teamId: /^TeamIdentifier=(.+)$/m.exec(text)?.[1]?.trim(), adhoc: /^Signature=adhoc$/m.test(text), timestamp: /^Timestamp=(.+)$/m.exec(text)?.[1]?.trim(), runtime: /flags=0x[0-9a-f]+\([^\n)]*runtime/i.test(text) }
 }
 
+// 0.3.40's embedded CLI has a stable designated requirement. Keep its
+// identity independent of the installer name, build hash and certificate renewal.
+const ENGINE_IDENTIFIER = "dfcode"
+const ENGINE_TEAM_ID = "XN5ZRPT7L5"
+function checkEngineTeam(teamId) {
+  assert.equal(teamId, ENGINE_TEAM_ID, "DFCode Engine signing Team ID changed")
+}
+function verifyEngineIdentity(details) {
+  checkEngineTeam(details.teamId)
+  assert.equal(details.identifier, ENGINE_IDENTIFIER, "DFCode Engine signing identifier changed")
+}
+
 // Electron's embedded ASAR integrity (the app refuses to start when it fails):
 // each archive Info.plist names must hash, over its header string, to the
 // recorded value. Signing must leave both the archives and the record alone.
@@ -248,13 +260,7 @@ function validateZipLink(name, target) {
 }
 
 async function inspectZip(workspace, file, options = {}) {
-  let yauzl = options.yauzl
-  if (!yauzl) {
-    const desktopRequire = createRequire(path.join(workspace, "packages/desktop/package.json"))
-    const electronRequire = createRequire(desktopRequire.resolve("electron/package.json"))
-    const extractRequire = createRequire(electronRequire.resolve("extract-zip/package.json"))
-    yauzl = extractRequire("yauzl")
-  }
+  const yauzl = options.yauzl || require("yauzl")
   const fd = fs.openSync(file, "r")
   try {
     return await new Promise((resolve, reject) => {
@@ -302,7 +308,7 @@ function zipEntries(file, workspace, command = run) {
   return JSON.parse(command(process.execPath, [__filename, "--inspect-zip", workspace, file]).stdout)
 }
 
-module.exports = { ENTITLEMENTS, run, hash, fileInfo, readJson, within, writeJson, ensureEmpty, dependencies, plistFile, isMachO, treeDigest, inventory, signature, verifyAsarIntegrity, electronFuses, entitlements, normalizeNotes, names, configBinding, parseArgs, markOwnedWork, assertWorkPath, trashWork, zipEntries, inspectZip, validateZipName, validateZipLink, noSymlinkAncestors }
+module.exports = { ENGINE_IDENTIFIER, checkEngineTeam, verifyEngineIdentity, ENTITLEMENTS, run, hash, fileInfo, readJson, within, writeJson, ensureEmpty, dependencies, plistFile, isMachO, treeDigest, inventory, signature, verifyAsarIntegrity, electronFuses, entitlements, normalizeNotes, names, configBinding, parseArgs, markOwnedWork, assertWorkPath, trashWork, zipEntries, inspectZip, validateZipName, validateZipLink, noSymlinkAncestors }
 if (require.main === module) {
   if (process.argv[2] === "--inspect-zip" && process.argv.length === 5) inspectZip(process.argv[3], process.argv[4]).then((entries) => console.log(JSON.stringify(entries))).catch((error) => { console.error(error.message); process.exitCode = 1 })
   else { console.error("Internal usage: mac-utils.cjs --inspect-zip WORKSPACE ZIP"); process.exitCode = 2 }

@@ -24,6 +24,7 @@ env:
   DFCODE_ENGINE_REPOSITORY: @@ENGINE_REPOSITORY@@
   DFCODE_ENGINE_COMMIT: @@ENGINE_COMMIT@@
   DFCODE_ENGINE_VERSION: @@ENGINE_VERSION@@
+  DFCODE_BUILD_BRAND: "dfcode"
   DFCODE_BUILD_REPOSITORY: @@BUILD_REPOSITORY@@
   DFCODE_FULL_OTA_BASE_URL: @@UPDATE_BASE_URL@@
   DFCODE_FULL_OTA_CHANNEL: @@CHANNEL@@
@@ -149,7 +150,7 @@ jobs:
       # Only a Studio commit from before the runtime package compiles the SDK.
       - name: Prepare pinned DSH and Node runtime on macOS
         if: ${{ env.DFCODE_WINDOWS_CU_REVISION != '' }}
-        run: node .release-handoff/.github/dfcode-release/prepare-dsh.cjs
+        run: node .release-handoff/.github/dfcode-release/scripts/prepare-dsh.cjs
 
       - name: Prepare pinned Mac CU SDK toolchain (source-lock commits)
         if: ${{ hashFiles('packages/desktop/computer-use/cua-sdk/manifest.json') != '' }}
@@ -184,7 +185,7 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint "$mount_point" "$dmg" >/dev/null
           trap 'hdiutil detach "$mount_point" >/dev/null 2>&1 || true' EXIT
           app="$mount_point/DFCode.app"
-          node .release-handoff/.github/dfcode-release/computer-use.cjs darwin "$app/Contents/Resources" "$RUNNER_TEMP/cu-build-info.json"
+          node .release-handoff/.github/dfcode-release/scripts/computer-use.cjs darwin "$app/Contents/Resources" "$RUNNER_TEMP/cu-build-info.json"
           test -s "$app/Contents/_CodeSignature/CodeResources"
           test "$(plutil -extract CFBundleShortVersionString raw -o - "$app/Contents/Info.plist")" = "$DFCODE_INSTALLER_VERSION"
           test "$(lipo -archs "$app/Contents/MacOS/DFCode")" = arm64
@@ -341,7 +342,7 @@ jobs:
 
       - name: Prepare pinned DSH and Node runtime on Windows
         if: ${{ env.DFCODE_WINDOWS_CU_REVISION != '' }}
-        run: node .release-handoff/.github/dfcode-release/prepare-dsh.cjs
+        run: node .release-handoff/.github/dfcode-release/scripts/prepare-dsh.cjs
 
       - name: Build pinned Windows Engine
         working-directory: dfcode-engine/packages/dfcode
@@ -377,7 +378,7 @@ jobs:
           $installer = Get-Item "release\win32-x64\DFCode-$env:DFCODE_INSTALLER_VERSION-x64.exe"
           if (-not $installer.VersionInfo.ProductVersion.StartsWith($env:DFCODE_INSTALLER_VERSION)) { throw "installer version mismatch" }
           $engine = "release\win32-x64\win-unpacked\resources\engine\dfcode.exe"
-          node .release-handoff/.github/dfcode-release/computer-use.cjs win32 "release/win32-x64/win-unpacked/resources" (Join-Path $env:RUNNER_TEMP "cu-build-info.json")
+          node .release-handoff/.github/dfcode-release/scripts/computer-use.cjs win32 "release/win32-x64/win-unpacked/resources" (Join-Path $env:RUNNER_TEMP "cu-build-info.json")
           if ($LASTEXITCODE -ne 0) { throw "Packaged Windows CU verification failed" }
           $actualEngineVersion = (& $engine --version | Out-String).Trim()
           if ($LASTEXITCODE -ne 0 -or $actualEngineVersion -ne $env:DFCODE_ENGINE_VERSION) { throw "packaged Engine version mismatch" }

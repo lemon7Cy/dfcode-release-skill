@@ -122,5 +122,45 @@
   "node_modules/@deepseek-ai/dsh/node_modules/node-pty/third_party/conpty/1.25.260303002/win10-x64/conpty.dll": [
     "Microsoft Corporation",
     "3319b484b80bb53d1f4d0a9eb0ea60fd0f61da69db7280ca43b84215f19245ff"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/Microsoft.Bcl.AsyncInterfaces.dll": [
+    ".NET",
+    "43137785829bcfd65fac031f1f7db4d7a6cdb872ae0202ed207913f6774a8bca"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/Microsoft.Bcl.HashCode.dll": [
+    "Microsoft Corporation",
+    "76b1260ce747a317e9b514433b89a81b038411fcabddc6f9c7dbabb0742d8b81"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/System.Buffers.dll": [
+    ".NET",
+    "2d78d770c9cb997199154ae8c018b9f1d1efbc86729f7264dde6dbad2a12cac3"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/System.IO.Pipelines.dll": [
+    ".NET",
+    "6ee3866c537cf73d68967a9b648465816950522220703b1c8117a966453a374a"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/System.Memory.dll": [
+    ".NET",
+    "d5e8e4866f9cfa66f7765660f84b210198893e55335487afe5ebda342c0e913d"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/System.Numerics.Vectors.dll": [
+    ".NET",
+    "20c2fa81b8c70d651099d762954f285fd4f942e63b2d7217c145dab8d4b2f4c9"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/System.Runtime.CompilerServices.Unsafe.dll": [
+    ".NET",
+    "08cbd7278b66f1e68425a82d4b97181a4130d93e3dd91831407aba7212ccdacf"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/System.Text.Encodings.Web.dll": [
+    ".NET",
+    "60c7ccb7c0c39b391d1cfd15053cb0a83f7f5ac15d35df188cfadae5d46cc166"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/System.Text.Json.dll": [
+    ".NET",
+    "35161a3f03e5112304809de4603ac41182dcbd003a028518ce67d9ce6727c037"
+  ],
+  "node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/win32-x64/System.Threading.Tasks.Extensions.dll": [
+    ".NET",
+    "af4e13ef418fd89b432de20cd1dfb7fa10a7179c8dd049c9856316e50c5949ca"
   ]
 }

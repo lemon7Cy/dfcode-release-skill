@@ -2,6 +2,10 @@
 
 ## Commands and Scope
 
+Use the same release tool commit on both machines. Run `npm ci --ignore-scripts` in the tool checkout first. The unsigned runner and signing host verify the packaged net48 animator against the reviewed files. Preserve the ten signed vendor libraries. Sign the other seven DLLs and the animator executable through the normal signing pipeline. For the exact reviewed System.Numerics.Vectors.dll files, a valid catalog result also requires valid embedded Authenticode. Keep SignTool verification and timestamp checks enabled.
+
+Before accepting the Windows build, exercise picture-in-picture, pointer movement, click feedback and stopping the operation on Windows x64. Record native trust verification separately from any cross-compiled or staged resource checks.
+
 The Windows x64 driver implements local KeyLocker signing, NSIS repackaging and signed Full OTA delivery. It also retains a handoff mode usable on Mac. Choose the command deliberately:
 
 ```sh

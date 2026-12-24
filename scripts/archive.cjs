@@ -8,7 +8,7 @@ const { requireFromStudio } = require("./io.cjs")
 async function inspectFlatZip(file, workspace, zipReader) {
   const { Writable } = require("node:stream")
   const { pipeline } = require("node:stream/promises")
-  const yauzl = zipReader || requireFromStudio(workspace)("yauzl")
+  const yauzl = zipReader || require("yauzl")
   const zip = await new Promise((resolve, reject) => yauzl.open(file, { lazyEntries: true, autoClose: true, validateEntrySizes: true }, (error, value) => error ? reject(error) : resolve(value)))
   const entries = []
   const names = new Set()

@@ -64,6 +64,7 @@ async function finalizeMac(config, input, options = {}) {
   assert.equal(U.hash(dmg), journal.notary.dmg.stapledSha256, "DMG differs from accepted/stapled state")
   assert.deepEqual(U.treeDigest(app), journal.notary.app.stapledAppTree, "App differs from accepted/stapled state")
   const engine = path.join(app, "Contents/Resources/engine/dfcode"), manifestPath = path.join(app, "Contents/Resources/engine/manifest.json")
+  U.verifyEngineIdentity(U.signature(engine, config.mac.teamId, command))
   assert.equal(U.hash(engine), signReport.signedEngineSha256); assert.equal(U.hash(manifestPath), signReport.manifestSha256)
   verifyStapled(app, config, command); verifyStapled(dmg, config, command)
   if (fs.existsSync(reportFile)) {

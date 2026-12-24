@@ -75,7 +75,7 @@ function prepare(workspace, temp, output) {
   )
   const cli = path.join(cliBase, win ? "" : "lib", "node_modules/@deepseek-ai/dsh")
   const modules = path.join(cli, "node_modules/@deepseek-ai")
-  for (const name of ["", "dsh-cua-mcp", win ? "dsh-cua-windows" : "dsh-cua-macos", "dsh-app-cast"]) {
+  for (const name of ["", "dsh-cua-mcp", "dsh-cua-animations", win ? "dsh-cua-windows" : "dsh-cua-macos", "dsh-app-cast"]) {
     const pkg = JSON.parse(fs.readFileSync(path.join(name ? path.join(modules, name) : cli, "package.json"), "utf8"))
     assert.equal(pkg.version, pin.version, "Installed DSH module mismatch: " + name)
   }
@@ -88,6 +88,7 @@ function prepare(workspace, temp, output) {
       encoding: "utf8",
     }).trim()
     assert.equal(sub, pin.commit, "Unexpected Windows DSH gitlink")
+    require("./windows-animator.cjs").verifySource(cu)
     vars.DFCODE_CU_ROOT = cu
   }
   for (const [key, value] of Object.entries(vars)) {

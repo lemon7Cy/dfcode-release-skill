@@ -188,3 +188,11 @@ test("Payload rejects invalid fuse wire and signed publisher mismatch", (t) => {
   write(signed.root, "resources/app-update.yml", json(signed.update))
   assert.throws(() => P.verifyPayload(signed.config, signed.root, signed.options), /publisher mismatch/)
 })
+
+test("a mixed-case GitHub slug matches Studio's canonical Engine binary manifest only", t => {
+  const f = fixture(t)
+  P.verifyPayload({ ...f.config, engineRepository: "Example/Engine" }, f.root, f.options)
+  assert.throws(() => P.verifyPayload({ ...f.config, engineRepository: "Other/Engine" }, f.root, f.options), /repository mismatch/)
+  write(f.root, "resources/engine/manifest.json", json({ ...f.manifest, repository: "EXAMPLE/ENGINE" }))
+  assert.throws(() => P.verifyPayload(f.config, f.root, f.options), /repository mismatch/)
+})

@@ -48,6 +48,18 @@ try {
     throw 'Signature target must be an ordinary file'
   }
   $signature = Get-AuthenticodeSignature -LiteralPath $item.FullName
+  # Windows may prefer a system catalog over this .NET DLL's embedded signature.
+  # Require both to be valid. The JS verifier also checks the exact path, issuer,
+  # digest, embedded timestamp and SignTool /pa /all /tw.
+  if ($signature.Status -eq 'Valid' -and $signature.SignatureType -eq 'Catalog' -and
+      $item.FullName.Replace('\', '/') -cmatch '/resources/dsh/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/(dsh-cua-animations/native/bin/win32-x64|dsh-cua-windows/native/bin/win-x64)/System[.]Numerics[.]Vectors[.]dll$' -and
+      (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash -eq '20C2FA81B8C70D651099D762954F285FD4F942E63B2D7217C145DAB8D4B2F4C9') {
+    $embedded = Get-AuthenticodeSignature -SourcePathOrExtension '.dll' -Content ([System.IO.File]::ReadAllBytes($item.FullName))
+    if ($embedded.Status -ne 'Valid' -or $embedded.SignatureType -ne 'Authenticode') {
+      throw 'Both the catalog and embedded Authenticode signature must validate'
+    }
+    $signature = $embedded
+  }
   $signer = $signature.SignerCertificate
   $timestamp = $signature.TimeStamperCertificate
   [pscustomobject]@{

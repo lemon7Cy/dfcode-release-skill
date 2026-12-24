@@ -9,6 +9,7 @@ const hash = (data) => createHash("sha256").update(data).digest("hex")
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
 const SHA = /^[a-f0-9]{64}$/
 const Fuses = require("./fuses.cjs")
+const Animator = require("./windows-animator.cjs")
 
 function noLinks(file) {
   for (let current = path.resolve(file); ; current = path.dirname(current)) {
@@ -292,6 +293,10 @@ function skillTreeHash(root) {
 
 function verifyArchitecture(pe, file) {
   const name = file.replace(/^win-unpacked\//, "")
+  if (Animator.isManagedLibrary(name)) {
+    assert(pe.anyCpu === true && pe.machine === 0x14c, "Unexpected net48 animator library architecture: " + file)
+    return
+  }
   const managed = pe.anyCpu === true && /^resources\/dsh\/node_modules\/@deepseek-ai\/dsh\/node_modules\/@deepseek-ai\/dsh-cua-windows\/native\/bin\/win-x64\/(?:[a-zA-Z-]+\/)?[^/]+\.dll$/i.test(name)
   assert.equal(pe.machine, name === "resources/elevate.exe" || managed ? 0x14c : 0x8664, "Unexpected PE architecture: " + file)
 }
@@ -310,7 +315,8 @@ function verifyPayload(config, root, options = {}) {
   const main = peFiles.find((entry) => entry.file === "DFCode.exe"), enginePe = peFiles.find((entry) => entry.file === "resources/engine/dfcode.exe")
   assert(main && enginePe, "Main application and Engine PE files are required")
   const engineRoot = path.join(root, "resources/engine"), engine = readJson(path.join(engineRoot, "manifest.json"))
-  assert.equal(engine.repository, config.engineRepository, "Engine repository mismatch")
+  // Studio records canonicalGitHubIdentity in the binary manifest. Keep the original config casing for BUILD-INFO.
+  assert.equal(engine.repository, config.engineRepository.toLowerCase(), "Engine repository mismatch")
   assert.equal(engine.commit, config.engineCommit, "Engine commit mismatch")
   assert.equal(engine.engineVersion, config.engineVersion, "Engine version mismatch")
   assert.equal(engine.platform, "win32"); assert.equal(engine.arch, "x64"); assert.equal(engine.executable, "dfcode.exe")

@@ -1,0 +1,16 @@
+{
+  "systemTextJson": "11.0.1",
+  "patch": "3a625801dde99e281866f8c5d90d9baa1f7cd84bf58c799ad8d7fb580a45a651",
+  "lock": "9961efab678f4487ac5ab81cc70477f78b4221913c099e86453da01cb7a46a0f",
+  "unsigned": {
+    "SharpGen.Runtime.COM.dll": "9c060f8b746a4f14168a0df30326683081b849e271993039b67ac9a6cfa800f4",
+    "SharpGen.Runtime.dll": "b3c90a9aea284bb2a002b6a4125d67709cbe87af195c1d1c424699fad485ebe7",
+    "Vortice.D3DCompiler.dll": "d1b2cda60de0d251f5d418fc03395fce4cb7bf0c86fc2d24b06ae6d891f5ed4e",
+    "Vortice.DXGI.dll": "8696dcfc767f1459430b8eae992dc19ea082381eecbacc746274ab788c7558bd",
+    "Vortice.Direct3D12.dll": "706f25bccf311bb0bb5bd5a24fa7cdbe3085cf429ec6f06e1c517d3b62c22425",
+    "Vortice.DirectX.dll": "b1fb2528c1cd1f981e997287eff74d4ea75828637bd5b20393d19a7461b6c682",
+    "Vortice.Mathematics.dll": "0991938bf81512da3530ab26b860393a714d2cb74e897af258b4f9bb82bee7b2"
+  },
+  "exe": "a0e6a9e1772fd02cc508e438bdb0f233c5ada74283905cc5b43a2b81afdc08c1",
+  "config": "1cf0d7e25aefb8355cb4df5faf1eab0f2c189cdb59ec99796efb5926ae91feae"
+}

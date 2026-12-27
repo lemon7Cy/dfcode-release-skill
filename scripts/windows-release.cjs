@@ -16,7 +16,7 @@ function createWindowsPlan(config) {
   return {
     schemaVersion: 1,
     status: 'handoff-only',
-    ...(config.windowsLayout && {windowsLayout:config.windowsLayout,reuseSignedInner:!!config.reuseSignedInner}),
+    ...(config.windowsLayout && {windowsLayout:config.windowsLayout,reuseSignedInner:!!config.reuseSignedInner, ...(config.reuseSignedInner && {maxNewSignatures:3+(config.windowsPaidInner?.length||0),windowsPaidInner:config.windowsPaidInner||[]})}),
     target: { platform: 'win32', arch: 'x64' },
     version: config.version,
     source: {
@@ -43,7 +43,7 @@ function createWindowsPlan(config) {
 function renderWindowsHandoff(plan) {
   return `# DFCode ${plan.version} Windows Signing Handoff
 
-${plan.windowsLayout ? 'Windows ASAR enabled. Verify both inventory plans before signing. Reuse-only inner signatures: '+plan.reuseSignedInner+'.' : ''}
+${plan.windowsLayout ? 'Windows ASAR enabled. Verify both inventory plans before signing. Strict reuse: '+plan.reuseSignedInner+'. '+(plan.reuseSignedInner ? 'Maximum new signatures: '+plan.maxNewSignatures+'.' : '') : ''}
 This file is a plan, not evidence of signing, verification, or publication.
 On Windows x64, run windows-release.cjs --config <local-config> --sign --execute.
 Signing and packaging are implemented. Installation and real OTA acceptance remain separate, explicitly coordinated tests.
@@ -228,9 +228,10 @@ async function windowsRelease(config, options = {}) {
       .filter(entry => I.inspectPe(path.join(paths.payload, entry.file)));
     peFiles.sort((a, b) => (a.file === 'resources/engine/dfcode.exe' ? -1 : b.file === 'resources/engine/dfcode.exe' ? 1 : a.file.localeCompare(b.file)));
     if (!state.stages['inner-pe-signed']) {
+      const paid = config.reuseSignedInner ? asar.innerSigningPolicy(activeConfig,input,paths.payload,peFiles,S) : null;
       const records = [];
       for (const entry of peFiles) {
-        const result = S.signFile(path.join(paths.payload, entry.file), activeConfig, { reuseOnly: config.reuseSignedInner===true, journal: state.signingJournal, save, ownedRoot: paths.work });
+        const result = S.signFile(path.join(paths.payload, entry.file), activeConfig, { reuseOnly: paid !== null && !paid.has(entry.file), journal: state.signingJournal, save, ownedRoot: paths.work });
         records.push({ ...result, file: entry.file });
       }
       stage('inner-pe-signed', records);

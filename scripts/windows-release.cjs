@@ -16,6 +16,7 @@ function createWindowsPlan(config) {
   return {
     schemaVersion: 1,
     status: 'handoff-only',
+    ...(config.windowsLayout && {windowsLayout:config.windowsLayout,reuseSignedInner:!!config.reuseSignedInner}),
     target: { platform: 'win32', arch: 'x64' },
     version: config.version,
     source: {
@@ -42,6 +43,7 @@ function createWindowsPlan(config) {
 function renderWindowsHandoff(plan) {
   return `# DFCode ${plan.version} Windows Signing Handoff
 
+${plan.windowsLayout ? 'Windows ASAR enabled. Verify both inventory plans before signing. Reuse-only inner signatures: '+plan.reuseSignedInner+'.' : ''}
 This file is a plan, not evidence of signing, verification, or publication.
 On Windows x64, run windows-release.cjs --config <local-config> --sign --execute.
 Signing and packaging are implemented. Installation and real OTA acceptance remain separate, explicitly coordinated tests.
@@ -100,6 +102,14 @@ function verifyFinalReport(config, report) {
   assert.deepEqual(report.source, { studioCommit: config.studioCommit, engineCommit: config.engineCommit, engineVersion: config.engineVersion });
   assert.equal(report.signing.status, 'signed'); assert.equal(report.signing.publisherName, config.windows.publisherName);
   assert.equal(report.signing.certificateSha1, config.windows.certificateSha1.toUpperCase());
+  if (config.windowsLayout) {
+    const result=report.stages['final-payload-verified'].result;
+    assert.equal(report.windowsLayout.layout,config.windowsLayout);
+    assert.equal(report.windowsLayout.outputFiles,result.payload.files.length);
+    assert.equal(result.payload.asar.packageJson.studioRevision,config.studioCommit);
+    assert.equal(result.payload.asar.packageJson.studioDshLayout,config.windowsLayout);
+    assert.equal(report.signing.verifiedPeCount,result.payload.peFiles.length+2);
+  }
   assert(report.files.length >= 5, 'Incomplete Windows deliverables');
   for (const file of report.files) {
     P.ownedPath(releasePaths(config).delivery, file.path);
@@ -139,18 +149,26 @@ function verifyStagedPayload(config, input, paths, state, I, S) {
     const record = Object.values(state.signingJournal.entries).find(entry => entry.path === file);
     // A verified detached copy may still await atomic replacement; its target
     // must remain the original bytes and signFile will recover that copy.
+    if (config.windowsLayout === 'asar-v1' && ['DFCode.exe', 'resources/dsh/node.exe'].includes(before.file)) {
+      assert.equal(now.sha256, before.sha256); continue;
+    }
+    if (!record && config.reuseSignedInner && state.reused?.[before.file] === now.sha256) {
+      S.verifyOriginalContent(file,S.originalContent(path.join(input.payloadRoot,before.file)));
+      continue;
+    }
     if (state.stages['inner-pe-signed'] || now.sha256 !== before.sha256 || record?.state === 'committed') {
-      S.verifyJournaledFile(file, config, { journal: state.signingJournal, ownedRoot: paths.work, originalSha256: before.sha256 });
+      S.verifyJournaledFile(file, config, { journal: state.signingJournal, ownedRoot: paths.work, originalSha256: state.reused?.[before.file] || before.sha256 });
     }
   }
   return current;
 }
 async function windowsRelease(config, options = {}) {
   const plan = createWindowsPlan(config);
-  if (!options.execute) return { ...plan, status: 'planned', handoffWritten: false, actions: ['verify-input', 'sign-inner-pe', 'refresh-manifest', 'rebuild-sign-nsis', 'verify-final-payload', 'finalize-full-ota'], publication: { performed: false } };
+  if (!options.execute) return { ...plan, status: 'planned', handoffWritten: false, actions: ['verify-input', 'sign-inner-pe', 'refresh-manifest', ...(config.windowsLayout?['assemble-asar','seal-integrity','sign-main']:[]), 'rebuild-sign-nsis', 'verify-final-payload', 'finalize-full-ota'], publication: { performed: false } };
   assertNativeHost();
   assert(config.windows?.publisherName && config.windows?.certificateSha1 && config.windows?.keypairAlias, 'windows.publisherName, certificateSha1 and keypairAlias are required to sign');
   const P = require('./windows-package.cjs'), I = require('./windows-input.cjs'), S = require('./windows-sign.cjs');
+  if (fs.existsSync(path.join(config.outputDir, 'reports/asar-plan.json'))) assert.equal(config.windowsLayout,'asar-v1');
   P.notes(config.otaNotesFile);
   const paths = releasePaths(config), binding = configBinding(config);
   for (const file of [config.outputDir, config.workspace, paths.root, paths.state, paths.final, paths.delivery]) P.noLinks(file);
@@ -178,25 +196,41 @@ async function windowsRelease(config, options = {}) {
       state.inputTree = I.inventoryTree(paths.input);
       stage('input-verified', state.input.report);
     }
-    const input = state.input;
+    let input = state.input;
     assert.equal(hashFile(input.input.artifact.path), input.input.artifact.sha256, 'Unsigned input changed since verification');
     assert.deepEqual(I.inventoryTree(paths.input), state.inputTree, 'Original extracted input was modified');
     const tools = P.validateToolchain(config, input, deps);
+    if (config.windowsLayout === 'asar-v1') {
+      // The original CI receipt and extracted bytes stay unchanged. Recompute
+      // the complete selection and verify the derived baseline on every resume.
+      require('./windows-nsis-layout.cjs').review(deps.builderCli);
+      const compact = require('./windows-compact.cjs').prepareCompact(config, input, paths.work, state.compact);
+      const expected = path.join(config.outputDir, 'reports/compact-plan.json');
+      P.noLinks(expected);
+      assert.deepEqual(compact.receipt, JSON.parse(fs.readFileSync(expected, 'utf8')), 'Compact layout differs from the handoff plan');
+      input = compact.input;
+      if (!state.compact) { state.compact = compact.receipt; save(); }
+      I.verifyPayload(activeConfig, input.payloadRoot, { signed: false, packagingConfig: input.packagingConfig });
+    }
+    const asar = config.windowsLayout === 'asar-v1' ? require('./windows-asar.cjs') : null;
+    const asarPlan = asar?.preflight(activeConfig, input);
     if (!state.payloadCopied) {
       assert(!fs.existsSync(paths.payload), 'Partial payload copy exists; start a new outputDir');
       fs.mkdirSync(paths.audit, { recursive: true });
       fs.cpSync(input.payloadRoot, paths.payload, { recursive: true, errorOnExist: true, force: false });
+      if(config.reuseSignedInner) state.reused = asar.importSignedInner(config,paths.payload);
       state.payloadCopied = true; save();
     }
     // Check the entire copy before any further paid operation. An unfinished
     // signing stage may differ only by bytes already established in its journal.
     const peFiles = verifyStagedPayload(activeConfig, input, paths, state, I, S)
+      .filter(entry => !asar || !['DFCode.exe', 'resources/dsh/node.exe'].includes(entry.file))
       .filter(entry => I.inspectPe(path.join(paths.payload, entry.file)));
     peFiles.sort((a, b) => (a.file === 'resources/engine/dfcode.exe' ? -1 : b.file === 'resources/engine/dfcode.exe' ? 1 : a.file.localeCompare(b.file)));
     if (!state.stages['inner-pe-signed']) {
       const records = [];
       for (const entry of peFiles) {
-        const result = S.signFile(path.join(paths.payload, entry.file), activeConfig, { journal: state.signingJournal, save, ownedRoot: paths.work });
+        const result = S.signFile(path.join(paths.payload, entry.file), activeConfig, { reuseOnly: config.reuseSignedInner===true, journal: state.signingJournal, save, ownedRoot: paths.work });
         records.push({ ...result, file: entry.file });
       }
       stage('inner-pe-signed', records);
@@ -209,14 +243,44 @@ async function windowsRelease(config, options = {}) {
     for (const entry of peFiles) S.verifyJournaledFile(path.join(paths.payload, entry.file), activeConfig,
       { journal: state.signingJournal, ownedRoot: paths.work });
     P.comparePayloads(input.payloadRoot, paths.payload, paths.payload, I, activeConfig, deps);
-    I.verifyPayload(activeConfig, paths.payload, { signed: true, packagingConfig: input.packagingConfig });
+    let deliverPayload = paths.payload;
+    if (asar) {
+      assert.equal(peFiles.length,input.report.payload.peFiles.length-2);
+      // Signed native content must be sealed before the app executable itself is signed.
+      deliverPayload = path.join(paths.work,'asar-payload');
+      if (!state.asar) {
+        const prepared = await asar.assemble(activeConfig,paths.payload,deliverPayload);
+        for (const key of ['layout','provenance','members','outputFiles','packedDsh','unpackedDsh'])
+          assert.deepEqual(prepared[key],asarPlan[key]);
+        state.asar = prepared; save();
+      }
+      const main = path.join(deliverPayload, 'DFCode.exe');
+      const changed = hashFile(main)!==state.asar.appSha256;
+      const journal = { journal: state.signingJournal, save, ownedRoot: paths.work, originalSha256: state.asar.appSha256 };
+      if (changed) S.verifyJournaledFile(main, activeConfig, journal);
+      asar.verifyAssembly(activeConfig, paths.payload, deliverPayload, state.asar, changed);
+      if (!state.stages['asar-signed']) {
+        const preview = I.electronMetadata(main, I.inspectPe(main), I.verifyAsar(path.join(deliverPayload,'resources/app.asar')));
+        assert.deepEqual(preview.fuses, input.report.payload.fuses, 'Electron fuse drift before application signing');
+        const signature = S.signFile(main,activeConfig,journal);
+        stage('asar-signed',{signature,layout:state.asar});
+      }
+      S.verifyJournaledFile(main,activeConfig,journal);
+      for(const e of peFiles){
+        const moved=e.file.replace(/^resources\/dsh\//,'resources/app.asar.unpacked/dsh/');
+        S.verifyJournaledFile(path.join(deliverPayload,moved),activeConfig,{
+          journal:state.signingJournal,ownedRoot:paths.work,journalTarget:path.join(paths.payload,e.file)
+        });
+      }
+    }
+    I.verifyPayload(activeConfig, deliverPayload, { signed: true, packagingConfig: input.packagingConfig });
     const installer = path.join(paths.buildOutput, `DFCode-${config.version}-x64.exe`);
     if (!state.stages['nsis-signed']) {
       if (state.buildPending) {
         assert(fs.existsSync(installer) && fs.existsSync(paths.uninstaller), 'NSIS build result is incomplete or ambiguous. Do not automatically rebuild or re-sign; preserve this attempt and inspect the hook journal.');
       } else {
         state.buildPending = true; save();
-        await P.buildInstaller(activeConfig, input, paths, tools, deps);
+        await P.buildInstaller(activeConfig, input, { ...paths, payload: deliverPayload }, tools, deps);
       }
       P.noLinks(paths.hookJournal);
       assert(fs.existsSync(paths.hookJournal), 'NSIS signing journal is required to bind this build result');
@@ -229,12 +293,19 @@ async function windowsRelease(config, options = {}) {
       stage('nsis-signed', { installerSha256: state.installerSha256, uninstallerSha256: state.uninstallerSha256 });
     }
     assert.equal(hashFile(installer), state.installerSha256); assert.equal(hashFile(paths.uninstaller), state.uninstallerSha256);
+    if (asar) require('./windows-nsis-layout.cjs').verifyInstaller(installer);
     if (!state.stages['final-payload-verified']) {
       const audit = fs.mkdtempSync(path.join(paths.audit, 'verify-'));
       const finalPayload = path.join(audit, 'payload'), embeddedUninstaller = path.join(audit, 'Uninstall DFCode.exe');
       await P.extractInstaller(installer, finalPayload, deps);
-      const content = P.comparePayloads(input.payloadRoot, paths.payload, finalPayload, I, activeConfig, deps);
+      const content = P.comparePayloads(input.payloadRoot, paths.payload, asar ? paths.payload : finalPayload, I, activeConfig, deps);
+      if (asar) {
+        assert.deepEqual(I.inventoryTree(finalPayload),I.inventoryTree(deliverPayload),'NSIS changed ASAR payload');
+        asar.verifyAssembly(activeConfig,paths.payload,finalPayload,state.asar,true);
+        Object.assign(content,{preArchiveFiles:content.files,files:state.asar.outputFiles,asar:state.asar});
+      }
       const payload = I.verifyPayload(activeConfig, finalPayload, { signed: true, packagingConfig: input.packagingConfig });
+      if (asar) assert.deepEqual(payload.fuses,input.report.payload.fuses,'Signed Electron fuse drift');
       const uninstaller = P.extractUninstaller(installer, paths.uninstaller, embeddedUninstaller);
       const signatures = [];
       for (const entry of I.inventoryTree(finalPayload).filter(x => I.inspectPe(path.join(finalPayload, x.file)))) signatures.push({ file: entry.file, ...S.verifySignature(path.join(finalPayload, entry.file), activeConfig) });
@@ -253,7 +324,7 @@ async function windowsRelease(config, options = {}) {
     const signatures = state.stages['final-payload-verified'].result.signatures;
     const report = { schemaVersion: 1, status: 'finalized', configBinding: binding, version: config.version, target: { platform: 'win32', arch: 'x64' },
       source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, engineVersion: config.engineVersion }, build: input.build,
-      input: input.input.artifact, tools,
+      input: input.input.artifact, tools, ...(state.asar && {windowsLayout:state.asar,preArchive:state.compact,reusedInner:Object.keys(state.reused||{}).length}),
       signing: { status: 'signed', publisherName: config.windows.publisherName, certificateSha1: config.windows.certificateSha1.toUpperCase(), provider: signingTools.provider,
         verifiedPeCount: signatures.length, companySignedPeCount: signatures.filter(x => x.identity === 'configured').length, preservedDshVendorPeCount: signatures.filter(x => x.identity === 'dsh-vendor').length, preservedMicrosoftPeCount: signatures.filter(x => x.identity === 'microsoft').length },
       stages: state.stages, files: state.stages['metadata-verified'].result.files,

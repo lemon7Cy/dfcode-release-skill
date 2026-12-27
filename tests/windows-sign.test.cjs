@@ -349,3 +349,43 @@ test('builder hook propagates failure and saves only a matching signed uninstall
     { DFCODE_WINDOWS_SIGN_CONFIG: configFile });
   await assert.rejects(() => failing({ path: file, hash: 'sha256' }), /provider refused/);
 });
+
+test('reuse-only mode never requests an inner signature, including on a cache miss', t => {
+  const f = fixture(t);
+  const opts = { journal: f.journal, save: f.save, ownedRoot: f.ownedRoot, reuseOnly: true };
+  assert.throws(() => f.api.signFile(f.file, f.config, opts), /Reuse-only/);
+  assert.equal(f.state.signingCalls, 0);
+  appendSignature(f.file);
+  assert.equal(f.api.signFile(f.file, f.config, opts).action, 'reused');
+  assert.equal(f.state.signingCalls, 0);
+});
+
+test('cached binaries must match the exact unsigned PE, not just its name', t => {
+  const f = fixture(t);
+  const {importSignedInner} = require('../scripts/windows-asar.cjs');
+  const cfg = {outputDir: path.join(f.root,'output')};
+  const dst = path.join(cfg.outputDir,'signed-inner',hashFile(f.file)+'.exe');
+  assert.throws(()=>importSignedInner(cfg,f.ownedRoot),/Missing signed/);
+  fs.mkdirSync(path.dirname(dst),{recursive:true});
+  fs.copyFileSync(f.file,dst);
+  appendSignature(dst);
+  const good=fs.readFileSync(dst),bad=Buffer.from(good);
+  bad[700]^=1; fs.writeFileSync(dst,bad);
+  assert.throws(()=>importSignedInner(cfg,f.ownedRoot),/content differs/);
+  fs.writeFileSync(dst,good);
+  assert.equal(importSignedInner(cfg,f.ownedRoot)['application.exe'],hashFile(dst));
+  assert.equal(hashFile(f.file),hashFile(dst));
+});
+
+test('strict reuse budget refuses a third NSIS target before the provider is called', async t => {
+  const f = fixture(t);
+  const configFile = path.join(f.ownedRoot, 'hook.json');
+  const journalFile = path.join(f.ownedRoot, 'journal.json');
+  const uninstallerPath = path.join(f.ownedRoot, 'audit.exe');
+  fs.writeFileSync(configFile, JSON.stringify({schemaVersion:1,windows:f.windows,ownedRoot:f.ownedRoot,
+    journalFile,uninstallerPath,limitInstallerSignatures:true}));
+  fs.writeFileSync(journalFile, JSON.stringify({schemaVersion:1,entries:{a:{path:'a.exe'},b:{path:'b.exe'}}}));
+  const hook = createHook(f.api, {DFCODE_WINDOWS_SIGN_CONFIG:configFile});
+  await assert.rejects(() => hook({path:f.file,hash:'sha256'}), /budget exhausted/);
+  assert.equal(f.state.signingCalls,0);
+});

@@ -28,7 +28,7 @@ const digest = file => createHash("sha256").update(fs.readFileSync(file)).digest
 const json = file => JSON.parse(fs.readFileSync(file, "utf8"))
 
 function isManagedLibrary(file) {
-  const prefix = "resources/dsh/" + bin
+  const prefix = (file.startsWith("resources/app.asar.unpacked/dsh/") ? "resources/app.asar.unpacked/dsh/" : "resources/dsh/") + bin
   return file.startsWith(prefix) && Object.hasOwn(libraries, file.slice(prefix.length))
 }
 

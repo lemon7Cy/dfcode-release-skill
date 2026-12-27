@@ -246,7 +246,7 @@ async function collect(config) {
   assertNotesUnchanged(config, state)
   const status = buildStatus(config, state)
   assert.equal(status.conclusion, "success", "The selected build has not succeeded")
-  for (const name of ["prepare", "build-macos", "build-windows"]) assert(status.jobs.some((job) => job.name === name && job.conclusion === "success"), `Required job did not succeed: ${name}`)
+  for (const name of config.windowsOnly ? ["prepare", "build-windows"] : ["prepare", "build-macos", "build-windows"]) assert(status.jobs.some((job) => job.name === name && job.conclusion === "success"), `Required job did not succeed: ${name}`)
   const release = gh(["release", "view", state.names.draftTag, "--repo", config.buildRepository, "--json", "isDraft,targetCommitish,assets"])
   assert(release.isDraft && release.targetCommitish === state.workflowCommit, "Staging Release source changed")
   const directory = path.join(config.outputDir, "unsigned-ci")
@@ -262,7 +262,7 @@ async function collect(config) {
     assert.equal(`sha256:${hashFile(file)}`, asset.digest, `Downloaded asset mismatch: ${asset.name}; preserve partial file separately before retrying`)
     artifacts.push({ name: asset.name, path: file, size: asset.size, sha256: asset.digest.slice(7), kind: "asset" })
   }
-  for (const [platform, arch] of [["darwin", "arm64"], ["win32", "x64"]]) {
+  for (const [platform, arch] of config.windowsOnly ? [["win32", "x64"]] : [["darwin", "arm64"], ["win32", "x64"]]) {
     const buildInfoFile = path.join(directory, `BUILD-INFO-${platform}-${arch}.json`)
     const info = JSON.parse(fs.readFileSync(buildInfoFile, "utf8"))
     for (const key of ["version", "studioCommit", "engineCommit", "engineVersion"]) assert.equal(info[key], config[key], `BUILD-INFO ${key} mismatch`)
@@ -283,7 +283,7 @@ async function collect(config) {
   const handoff = artifacts.find((entry) => entry.name === `DFCode-${config.version}-win32-x64-signing-input-unsigned.zip`)
   assert(handoff, "Complete Windows signing input is required, not just the installer")
   Object.assign(handoff, { kind: "signing-input", target: { platform: "win32", arch: "x64" } })
-  const report = { schemaVersion: 1, status: "verified", version: config.version, source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, engineVersion: config.engineVersion, ...(state.computerUse && { computerUse }) }, build: { repository: config.buildRepository, runId: state.runId, workflowCommit: state.workflowCommit, releaseTag: state.names.draftTag }, artifacts, verifiedAt: new Date().toISOString() }
+  const report = { schemaVersion: 1, status: "verified", ...(config.windowsOnly && { scope: "win32-x64" }), version: config.version, source: { studioCommit: config.studioCommit, engineCommit: config.engineCommit, engineVersion: config.engineVersion, ...(state.computerUse && { computerUse }) }, build: { repository: config.buildRepository, runId: state.runId, workflowCommit: state.workflowCommit, releaseTag: state.names.draftTag }, artifacts, verifiedAt: new Date().toISOString() }
   writeJson(path.join(config.outputDir, "reports", "verify-ci.json"), report)
   const delivery = path.join(config.outputDir, "delivery")
   fs.mkdirSync(delivery, { recursive: true })
@@ -520,6 +520,7 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (options.command === "collect") return collect(config)
   if (options.command === "sign") {
+    if (config.windowsOnly) assert.equal(process.platform, "win32", "Windows-only release requires a Windows signer")
     const args = nativeSigningArguments(options.values["--config"], options.flags.has("--resume"))
     run(process.execPath, args, { stdio: "inherit", timeout: 90 * 60_000 }); return
   }

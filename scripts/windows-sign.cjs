@@ -12,8 +12,10 @@ const MICROSOFT_FILES = new Set(['d3dcompiler_47.dll', 'dxil.dll']);
 // Preserve a vendor signature only for the reviewed file at its exact
 // DSH-relative path, after both Authenticode and SignTool verification.
 function pinnedDshVendor(file, sha256, publisher, keepMicrosoft) {
-  const marker = '/resources/dsh/';
   const absolute = path.resolve(file).split(path.sep).join('/');
+  const unpacked = '/resources/app.asar.unpacked/dsh/';
+  const marker = absolute.includes(unpacked) ? unpacked : '/resources/dsh/';
+  if (absolute.includes(unpacked) && absolute.includes('/resources/dsh/')) return false;
   const start = absolute.lastIndexOf(marker);
   if (start < 0 || start !== absolute.indexOf(marker)) return false;
   const name = absolute.slice(start + marker.length);
@@ -22,6 +24,19 @@ function pinnedDshVendor(file, sha256, publisher, keepMicrosoft) {
   const [vendor, digest] = inventory[name];
   if (!keepMicrosoft && (vendor === 'Microsoft Corporation' || vendor === '.NET')) return false;
   return sha256 === digest && publisher === vendor;
+}
+
+// This exact Microsoft library has two valid embedded signatures. Require
+// SignTool /all to verify both, including SHA-256, in addition to the pinned
+// publisher, leaf thumbprint, file bytes, Authenticode and timestamp checks.
+function reviewedDualSignature(file, before, value, algorithms) {
+  return before === '04113c8549185519f3202790ceb23df609644872b9c249a56d2bcf59566102c4' &&
+    value.publisherName === 'Microsoft Corporation' &&
+    value.signerThumbprint === '5EAD300DC7E4D637948ECB0ED829A072BD152E17' &&
+    value.timestampThumbprint === '6BE5914194CE7F4A034EA03FF3CC52CA48D295A1' &&
+    value.signTool.signatureCount === 2 && algorithms.length === 2 &&
+    algorithms[0] === 'sha1' && algorithms[1] === 'sha256' &&
+    pinnedDshVendor(file, before, value.publisherName, true);
 }
 
 const WINDOWS_KEYS = new Set(['publisherName', 'certificateSha1', 'keypairAlias', 'smctlPath', 'signtoolPath',
@@ -285,8 +300,10 @@ function createSigningApi(dependencies = {}) {
       value.signTool = { exitCode: result.status, warnings: warnings ? Number(warnings[1]) : null,
         errors: errors ? Number(errors[1]) : null, signatureCount: signatureCount ? Number(signatureCount[1]) : null,
         digestAlgorithm: algorithms.length === 1 && algorithms[0] === 'sha256' ? 'sha256' : null };
+      const dual = reviewedDualSignature(file, before, value, algorithms);
+      if (dual) value.signTool.digestAlgorithms = algorithms;
       const trusted = result.ok && value.signTool.warnings === 0 && value.signTool.errors === 0 &&
-        value.signTool.signatureCount === 1 && value.signTool.digestAlgorithm === 'sha256' &&
+        ((value.signTool.signatureCount === 1 && value.signTool.digestAlgorithm === 'sha256') || dual) &&
         value.timestampThumbprint && value.signatureType === 'Authenticode' && header.certificateOffset > 0;
       if (trusted && value.signerThumbprint === windows.certificateSha1 && value.publisherName === windows.publisherName) {
         value.identity = 'configured'; value.valid = true;
@@ -376,6 +393,8 @@ function createSigningApi(dependencies = {}) {
       let entry = Object.hasOwn(journal.entries, key) ? journal.entries[key] : null;
       const recovering = Boolean(entry);
       const current = verifyResolved(file, windows);
+      if (options.reuseOnly) requireValue(current.valid && (!entry || entry.state === 'committed'),
+        'Reuse-only mode: refusing a paid inner signature');
       if (entry) {
         requireValue(entry.path === file && entry.ownedRoot === root && entry.configBinding === binding && STATES.has(entry.state) &&
           SHA256.test(entry.originalSha256), 'Journal entry does not match the target and configured signing identity');
@@ -458,5 +477,5 @@ function createSigningApi(dependencies = {}) {
 }
 
 const production = createSigningApi();
-module.exports = { ...production, pinnedDshVendor, createSigningApi, MICROSOFT_SUBJECT, ordinaryPath, inside, hashFile, peHeader,
+module.exports = { ...production, reviewedDualSignature, pinnedDshVendor, createSigningApi, MICROSOFT_SUBJECT, ordinaryPath, inside, hashFile, peHeader,
   originalContent, verifyOriginalContent };

@@ -13,7 +13,7 @@ function createHook(api = signing, environment = process.env) {
     let settings;
     try { settings = JSON.parse(fs.readFileSync(configFile, 'utf8')); }
     catch { throw new Error('Generated public Windows signing configuration is invalid'); }
-    const allowed = new Set(['schemaVersion', 'windows', 'ownedRoot', 'journalFile', 'uninstallerPath']);
+    const allowed = new Set(['schemaVersion', 'windows', 'ownedRoot', 'journalFile', 'uninstallerPath', 'limitInstallerSignatures']);
     if (Object.keys(settings).some(name => !allowed.has(name)) || settings.schemaVersion !== 1) {
       throw new Error('Generated signing configuration must contain only public routing fields');
     }
@@ -25,6 +25,12 @@ function createHook(api = signing, environment = process.env) {
       throw new Error('Builder signing journal and uninstaller audit must stay inside owned staging');
     }
     const journal = fs.existsSync(journalFile) ? JSON.parse(fs.readFileSync(journalFile, 'utf8')) : { schemaVersion: 1, entries: {} };
+    if (settings.limitInstallerSignatures) {
+      const target = signing.ordinaryPath(configuration.path);
+      const prior = Object.values(journal.entries);
+      if (prior.length >= 2 && !prior.some(entry => entry.path === target))
+        throw new Error('NSIS signing budget exhausted');
+    }
     const save = value => {
       fs.mkdirSync(path.dirname(journalFile), { recursive: true });
       signing.ordinaryPath(path.dirname(journalFile), { directory: true });

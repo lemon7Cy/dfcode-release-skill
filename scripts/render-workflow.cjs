@@ -46,6 +46,14 @@ function renderWorkflow(rawConfig, options = {}) {
   })
   assert(!result.includes("@@"), "Unresolved workflow template token")
   for (const name of Object.keys(replacements)) assert(used.has(name), `Unused workflow field: ${name}`)
+  if (config.windowsOnly) {
+    const start = result.indexOf("\n  build-macos:\n")
+    const end = result.indexOf("\n  build-windows:\n")
+    assert(start > 0 && end > start, "Unexpected job order")
+    const win = result.slice(0, start) + result.slice(end)
+    assert(!win.includes("macos-") && win.includes("runs-on: windows-2022"))
+    return win
+  }
   return result
 }
 

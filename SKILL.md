@@ -9,6 +9,8 @@ Input: two exact Studio/Engine commits, optionally a release version. Output: ma
 
 ## Start
 
+For Windows DSH builds with ASAR support, see [Windows ASAR settings and signing order](references/windows-asar.md) before preparing the release. Use the same layout in CI preparation and the signing handoff.
+
 For release tool 1.3.2, run `npm ci --ignore-scripts` in the tool checkout on each release host. The locked ZIP reader works independently of the Electron version in Studio. Use the same tool commit for CI preparation, collection and signing.
 
 1. Read [configuration and commands](references/configuration.md). Resolve each supplied ref to a full commit in its intended repository. Do not substitute moving `main`, `feature/dev`, or a newer Engine tag after resolving. The selected Studio commit also fixes Computer Use: current commits pin the private `@lemon7cy/computer-use-runtime` package (export `GITHUB_PACKAGES_TOKEN`, a classic token with `read:packages` only, before `prepare`), earlier ones a source lock. The two user-supplied commits still identify the release. See [Computer Use packaging](references/configuration.md#computer-use-packaging).

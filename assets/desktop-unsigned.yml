@@ -403,6 +403,16 @@ jobs:
             Copy-Item $source.FullName "release\installers\$name"
           }
 
+      - name: Record Windows installation footprint
+        if: ${{ env.DFCODE_WINDOWS_CU_REVISION != '' }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $app = "release\win32-x64\win-unpacked"
+          $files = @(Get-ChildItem -LiteralPath $app -Recurse -File -Force)
+          $dsh = @(Get-ChildItem -LiteralPath (Join-Path $app "resources\dsh") -Recurse -File -Force)
+          $bytes = ($files | Measure-Object -Property Length -Sum).Sum
+          "Windows x64 before signing: $($files.Count) files, $bytes bytes, DSH $($dsh.Count) files." >> $env:GITHUB_STEP_SUMMARY
+
       - name: Package unsigned Windows Full OTA
         run: |
           $ErrorActionPreference = "Stop"

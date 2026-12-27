@@ -9,7 +9,7 @@ const { createHash } = require("node:crypto")
 const SHA = /^[a-f0-9]{40}$/
 const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
-const FIELDS = new Set(["schemaVersion", "attempt", "version", "studioRepository", "studioCommit", "engineRepository", "engineCommit", "engineVersion", "buildRepository", "channel", "updateBaseUrl", "workspace", "outputDir", "releaseNotesFile", "otaNotesFile", "mac", "windows"])
+const FIELDS = new Set(["windowsOnly", "windowsLayout", "reuseSignedInner", "schemaVersion", "attempt", "version", "studioRepository", "studioCommit", "engineRepository", "engineCommit", "engineVersion", "buildRepository", "channel", "updateBaseUrl", "workspace", "outputDir", "releaseNotesFile", "otaNotesFile", "mac", "windows"])
 const WINDOWS_FIELDS = new Set(["publisherName", "certificateSha1", "keypairAlias", "smctlPath", "signtoolPath", "powershellPath", "timestampUrl", "preserveMicrosoftSignatures"])
 
 function normalizeWindowsConfig(raw, base) {
@@ -58,6 +58,14 @@ function normalizeConfig(raw, base = process.cwd()) {
   const beta = /^\d+\.\d+\.\d+-beta(?:\.|$)/i.test(raw.version)
   const channel = raw.channel ?? (beta ? "beta" : "latest")
   assert(!beta || channel !== "latest", "A Studio beta cannot target the stable channel")
+  if (raw.windowsOnly !== undefined) assert.equal(typeof raw.windowsOnly, "boolean")
+  if (raw.windowsLayout !== undefined) {
+    assert.equal(raw.windowsLayout, "asar-v1", "Unsupported Windows layout")
+    assert(beta ? channel === "beta" : channel === "latest" && !raw.version.includes("-"), "Windows ASAR channel mismatch")
+  }
+  if (raw.reuseSignedInner !== undefined) {
+    assert(raw.windowsLayout === "asar-v1" && raw.reuseSignedInner === true, "Signed inner reuse requires ASAR")
+  }
   const result = {
     schemaVersion: 1,
     attempt: 1,

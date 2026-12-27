@@ -45,7 +45,7 @@ function dependencies(config) {
 }
 function validateToolchain(config, input, deps = dependencies(config), command = run) {
   assert.equal(command('git', ['-C', config.workspace, 'rev-parse', 'HEAD']), config.studioCommit, 'Signing dependencies must come from the pinned Studio checkout');
-  const changes = command('git', ['-C', config.workspace, 'status', '--porcelain', '--untracked-files=all', '--', 'bun.lock', 'package.json', 'packages/desktop/package.json', 'scripts/prepare-admin-full-ota-release.mjs']);
+  const changes = command('git', ['-C', config.workspace, 'status', '--porcelain', '--untracked-files=all', '--', 'bun.lock', 'package.json', 'packages/desktop/package.json', 'packages/desktop/dsh-runtime.mjs', 'scripts/prepare-admin-full-ota-release.mjs']);
   assert.equal(changes, '', 'Pinned packaging helpers or dependency manifests have local changes');
   const info = JSON.parse(fs.readFileSync(path.join(input.root, 'BUILD-INFO.json'), 'utf8').replace(/^\uFEFF/, ''));
   assert.equal(deps.electronBuilder, info.tools.electronBuilder, 'electron-builder differs from CI');
@@ -59,6 +59,11 @@ function validateToolchain(config, input, deps = dependencies(config), command =
   assert.equal(bun, info.tools.bun, 'Use the pinned CI Bun version');
   const sourcePackage = JSON.parse(fs.readFileSync(path.join(config.workspace, 'packages/desktop/package.json'), 'utf8'));
   assert.deepEqual(sourcePackage.build, input.packagingConfig.build, 'CI packaging configuration differs from the source pin');
+  if (config.windowsLayout) {
+    assert.equal(hashFile(path.join(config.workspace,'packages/desktop/build/dfcode-icon.ico')),
+      hashFile(path.join(input.payloadRoot,'resources/dfcode-icon.ico')), 'Packaged icon differs from the selected source');
+    createBuilderConfig(config,input.packagingConfig,input.payloadRoot,'',electron);
+  }
   return { node: process.versions.node, bun, electron, electronBuilder: deps.electronBuilder, appBuilderLib: deps.appBuilderLib, sourcePinVerified: true };
 }
 const WINDOWS_EXTRA_RESOURCES = [
@@ -109,7 +114,7 @@ function createBuilderConfig(config, desktopPackage, payload, output, electron) 
     directories: { output },
     win: { icon, target: [{ target: 'nsis', arch: ['x64'] }], requestedExecutionLevel: build.win.requestedExecutionLevel,
       signExecutable: true, signExts: ['.exe', '.dll', '.node'],
-      signtoolOptions: { sign: path.join(__dirname, 'windows-sign-hook.cjs'), signingHashAlgorithms: ['sha256'], publisherName: [config.windows.publisherName] } },
+      signtoolOptions: { sign: path.join(__dirname, 'windows-sign-hook.cjs'), signingHashAlgorithms: ['sha256'], publisherName: config.windows ? [config.windows.publisherName] : undefined } },
     nsis: { ...build.nsis, installerIcon: icon, uninstallerIcon: icon, packElevateHelper: false },
     publish: { provider: 'generic', url: config.updateBaseUrl, channel: config.channel },
   };
@@ -216,9 +221,16 @@ async function buildInstaller(config, input, paths, tools, deps = dependencies(c
   writeNewJson(path.join(paths.builder, 'package.json'), packageJson);
   writeNewJson(path.join(paths.builder, 'electron-builder.json'), createBuilderConfig(config, input.packagingConfig, paths.payload, paths.buildOutput, tools.electron));
   const hookConfig = path.join(paths.builder, 'sign-config.json');
-  writeNewJson(hookConfig, { schemaVersion: 1, windows: config.windows, ownedRoot: paths.work, journalFile: paths.hookJournal, uninstallerPath: paths.uninstaller });
-  command(process.execPath, [deps.builderCli, '--win', 'nsis', '--x64', '--prepackaged', paths.payload, '--config', path.join(paths.builder, 'electron-builder.json'), '--publish', 'never'], {
-    cwd: paths.builder, env: { ...process.env, DFCODE_WINDOWS_SIGN_CONFIG: hookConfig }, timeout: 30 * 60 * 1000,
+  writeNewJson(hookConfig, { schemaVersion: 1, ...(config.reuseSignedInner && {limitInstallerSignatures:true}), windows: config.windows, ownedRoot: paths.work, journalFile: paths.hookJournal, uninstallerPath: paths.uninstaller });
+  const compact = config.windowsLayout==='asar-v1';
+  const builderEnv = { ...process.env, DFCODE_WINDOWS_SIGN_CONFIG: hookConfig };
+  if (compact) {
+    builderEnv.ELECTRON_BUILDER_COMPRESSION_LEVEL = '9';
+    delete builderEnv.ELECTRON_BUILDER_7Z_FILTER;
+  }
+  const driver = compact ? [path.join(__dirname, 'windows-nsis-layout.cjs'), deps.builderCli] : [deps.builderCli];
+  command(process.execPath, [...driver, '--win', 'nsis', '--x64', '--prepackaged', paths.payload, '--config', path.join(paths.builder, 'electron-builder.json'), '--publish', 'never'], {
+    cwd: paths.builder, env: builderEnv, timeout: 30 * 60 * 1000,
   });
   const installer = path.join(paths.buildOutput, `DFCode-${config.version}-x64.exe`);
   assert(fs.existsSync(installer) && fs.existsSync(paths.uninstaller), 'Builder did not produce installer and signed uninstaller evidence');
@@ -256,6 +268,10 @@ async function finalizeMetadata(config, installer, destination, deps = dependenc
   command(sevenzip, ['t', zip], { timeout: 300000 });
   const proof = verifyFullOtaEntries(await inspectFlatZip(zip, config.workspace), config, { platform: 'win32', arch: 'x64' }, 'signed');
   assert.equal(proof.manifest.signing.publisherName, config.windows.publisherName);
+  if (config.windowsLayout === 'asar-v1') {
+    assert.equal(proof.manifest.source.studioRuntimeOverlay,undefined);
+    assert.equal(proof.manifest.localValidationOnly,undefined);
+  }
   return { installer: target, zip, releaseHash: proof.manifest.releaseHash, files: [...names, path.basename(zip)].map(file => ({ path: path.join(destination, file), size: fs.statSync(path.join(destination, file)).size, sha256: hashFile(path.join(destination, file)) })), passed: true };
 }
 

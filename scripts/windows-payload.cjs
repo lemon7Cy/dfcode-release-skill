@@ -297,7 +297,7 @@ function verifyArchitecture(pe, file) {
     assert(pe.anyCpu === true && pe.machine === 0x14c, "Unexpected net48 animator library architecture: " + file)
     return
   }
-  const managed = pe.anyCpu === true && /^resources\/dsh\/node_modules\/@deepseek-ai\/dsh\/node_modules\/@deepseek-ai\/dsh-cua-windows\/native\/bin\/win-x64\/(?:[a-zA-Z-]+\/)?[^/]+\.dll$/i.test(name)
+  const managed = pe.anyCpu === true && /^resources\/(?:app\.asar\.unpacked\/)?dsh\/node_modules\/@deepseek-ai\/dsh\/node_modules\/@deepseek-ai\/dsh-cua-windows\/native\/bin\/win-x64\/(?:[a-zA-Z-]+\/)?[^/]+\.dll$/i.test(name)
   assert.equal(pe.machine, name === "resources/elevate.exe" || managed ? 0x14c : 0x8664, "Unexpected PE architecture: " + file)
 }
 
@@ -345,4 +345,4 @@ function verifyPayload(config, root, options = {}) {
   return { root, passed: true, signed, files, peFiles, engine, skill, update, asar, ...metadata, signatureTrustChecked: false }
 }
 
-module.exports = { verifyArchitecture, safeName, nameRegistry, noLinks, inventoryTree, inspectPe, peContentDigest, verifyAsar, verifyPayload, skillTreeHash }
+module.exports = { electronMetadata, verifyArchitecture, safeName, nameRegistry, noLinks, inventoryTree, inspectPe, peContentDigest, verifyAsar, verifyPayload, skillTreeHash }

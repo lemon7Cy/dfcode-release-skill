@@ -9,7 +9,7 @@ const { createHash } = require("node:crypto")
 const SHA = /^[a-f0-9]{40}$/
 const REPO = /^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
-const FIELDS = new Set(["windowsOnly", "windowsLayout", "reuseSignedInner", "schemaVersion", "attempt", "version", "studioRepository", "studioCommit", "engineRepository", "engineCommit", "engineVersion", "buildRepository", "channel", "updateBaseUrl", "workspace", "outputDir", "releaseNotesFile", "otaNotesFile", "mac", "windows"])
+const FIELDS = new Set(["windowsOnly", "windowsLayout", "reuseSignedInner", "windowsPaidInner", "schemaVersion", "attempt", "version", "studioRepository", "studioCommit", "engineRepository", "engineCommit", "engineVersion", "buildRepository", "channel", "updateBaseUrl", "workspace", "outputDir", "releaseNotesFile", "otaNotesFile", "mac", "windows"])
 const WINDOWS_FIELDS = new Set(["publisherName", "certificateSha1", "keypairAlias", "smctlPath", "signtoolPath", "powershellPath", "timestampUrl", "preserveMicrosoftSignatures"])
 
 function normalizeWindowsConfig(raw, base) {
@@ -65,6 +65,18 @@ function normalizeConfig(raw, base = process.cwd()) {
   }
   if (raw.reuseSignedInner !== undefined) {
     assert(raw.windowsLayout === "asar-v1" && raw.reuseSignedInner === true, "Signed inner reuse requires ASAR")
+  }
+  if (raw.windowsPaidInner !== undefined) {
+    assert(raw.reuseSignedInner === true, "An explicit inner signing budget requires strict reuse")
+    const entries = raw.windowsPaidInner
+    assert(Array.isArray(entries) && entries.length > 0 && entries.length <= 2, "At most two additional inner signatures")
+    assert.equal(new Set(entries.map(e => e.file)).size, entries.length, "Duplicate inner signing target")
+    for (const entry of entries) {
+      assert.deepEqual(Object.keys(entry).sort(), ["file", "sha256"])
+      assert(typeof entry.file === "string" && typeof entry.sha256 === "string" && /^[a-f0-9]{64}$/.test(entry.sha256))
+      require("./windows-payload.cjs").safeName(entry.file)
+      assert(!["DFCode.exe","resources/dsh/node.exe"].includes(entry.file) && /[.](exe|dll|node)$/i.test(entry.file))
+    }
   }
   const result = {
     schemaVersion: 1,

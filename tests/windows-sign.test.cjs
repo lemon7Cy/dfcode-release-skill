@@ -389,3 +389,20 @@ test('strict reuse budget refuses a third NSIS target before the provider is cal
   await assert.rejects(() => hook({path:f.file,hash:'sha256'}), /budget exhausted/);
   assert.equal(f.state.signingCalls,0);
 });
+
+test('only explicitly pinned CI bytes can be new paid inner targets, all others need valid signatures',t=>{
+  const f=fixture(t);
+  const A=require('../scripts/windows-asar.cjs');
+  const item={file:'application.exe',sha256:hashFile(f.file)};
+  const cfg={outputDir:f.root,reuseSignedInner:true,windowsPaidInner:[item]};
+  const input={report:{payload:{peFiles:[item]}}};
+  assert.equal(Object.keys(A.importSignedInner(cfg,f.ownedRoot)).length,0);
+  const denied={verifySignature:()=>({valid:false})};
+  assert.deepEqual([...A.innerSigningPolicy(cfg,input,f.ownedRoot,[item],denied)],['application.exe']);
+  assert.throws(()=>A.innerSigningPolicy(cfg,input,f.ownedRoot,[item,{file:'other.dll'}],denied),/Invalid cached/);
+  const wrong={...cfg,windowsPaidInner:[{...item,sha256:'1'.repeat(64)}]};
+  assert.throws(()=>A.importSignedInner(wrong,f.ownedRoot),/differs/);
+  assert.throws(()=>A.innerSigningPolicy(wrong,input,f.ownedRoot,[item],denied),/Unapproved/);
+  assert.throws(()=>A.importSignedInner({...cfg,windowsPaidInner:[{...item,file:'other.exe'}]},f.ownedRoot),/Missing|missing/);
+  assert.equal(f.state.signingCalls,0);
+});

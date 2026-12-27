@@ -190,6 +190,7 @@ function plan(cfg, input) {
     channel: cfg.channel,
     version: cfg.version,
     reuseSignedInner: cfg.reuseSignedInner === true,
+    ...(cfg.windowsPaidInner && { windowsPaidInner: cfg.windowsPaidInner }),
   };
 }
 function preflight(cfg, input) {
@@ -247,11 +248,17 @@ function importSignedInner(config, root) {
   const S = require('./windows-sign.cjs');
   const reused = Object.create(null);
   const copies = [];
+  const pending = new Map((config.windowsPaidInner || []).map((e) => [e.file, e.sha256]));
   for (const entry of I.inventoryTree(root)) {
     if (['DFCode.exe', 'resources/dsh/node.exe'].includes(entry.file)) continue;
     const file = path.join(root, entry.file);
     const pe = I.inspectPe(file);
     if (!pe || pe.signed) continue;
+    if (pending.has(entry.file)) {
+      assert.equal(entry.sha256, pending.get(entry.file), 'Paid target differs from the approved CI input');
+      pending.delete(entry.file);
+      continue;
+    }
     const cached = path.join(config.outputDir, 'signed-inner', entry.sha256 + path.extname(file));
     I.noLinks(cached);
     assert(
@@ -263,6 +270,7 @@ function importSignedInner(config, root) {
     copies.push({ file, cached, expected });
     reused[entry.file] = hashFile(cached);
   }
+  assert.equal(pending.size, 0, 'Paid target missing or already signed');
   for (const { file, cached, expected } of copies) {
     fs.copyFileSync(cached, file);
     S.verifyOriginalContent(file, expected);
@@ -307,3 +315,30 @@ if (require.main === module) {
       process.exitCode = 1;
     });
 }
+
+// Check the entire inventory before any paid request, including on resume.
+// Only the original CI file and digest pair can authorize an inner request.
+function innerSigningPolicy(config, input, payload, files, signer) {
+  const paid = new Set();
+  if (!config.reuseSignedInner) return paid;
+  for (const item of config.windowsPaidInner || []) {
+    const original = input.report.payload.peFiles.find((e) => e.file === item.file);
+    assert(
+      original && !original.signed && original.sha256 === item.sha256 && files.some((e) => e.file === item.file),
+      'Unapproved inner signing input',
+    );
+    paid.add(item.file);
+  }
+  for (const entry of files) {
+    const file = path.join(payload, entry.file);
+    if (paid.has(entry.file)) {
+      const expected = config.windowsPaidInner.find((f) => f.file === entry.file);
+      if (hashFile(file) === expected.sha256) continue;
+    }
+    const identity = signer.verifySignature(file, config);
+    assert(identity.valid, 'Invalid cached or vendor signature: ' + entry.file);
+    if (paid.has(entry.file)) assert.equal(identity.identity, 'configured');
+  }
+  return paid;
+}
+module.exports.innerSigningPolicy = innerSigningPolicy;

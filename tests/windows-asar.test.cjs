@@ -98,3 +98,21 @@ t.test('runtime is pinned to the selected source and preserves channel feature s
     a.throws(() => check({}, { ...entry, sha256: '0'.repeat(64) }));
   }
 });
+
+t.test('strict budget defaults to three and allows at most two distinct additional PE files', () => {
+  const cfg = { ...base, reuseSignedInner: true };
+  const item = (file) => ({ file, sha256: 'b'.repeat(64) });
+  const plan = (windowsPaidInner) => createWindowsPlan(C.normalizeConfig({ ...cfg, windowsPaidInner }));
+  a.equal(plan(undefined).maxNewSignatures, 3);
+  a.equal(plan([item('engine.exe'), item('window.exe')]).maxNewSignatures, 5);
+  for (const files of [
+    ['a.exe', 'b.exe', 'c.exe'],
+    ['a.exe', 'a.exe'],
+    ['DFCode.exe'],
+    ['../other.dll'],
+    ['resources/dsh/node.exe'],
+  ]) {
+    a.throws(() => plan(files.map(item)));
+  }
+  a.throws(() => plan([{ file: 'app.exe', sha256: 'bad' }]));
+});
